@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, GripVertical, X, Check } from 'lucide-react';
 import TopBar from '../components/TopBar';
+import { store } from '../store';
 
 const priorityConfig = {
   high: { color: '#EF9A9A', bg: 'rgba(239,154,154,0.1)', label: 'High' },
@@ -16,11 +17,26 @@ const tagColors = {
 
 const avatarMap = { JD: '#4FC3F7', MC: '#CE93D8', AL: '#A5D6A7' };
 
-const initialColumns = [
+const DEFAULT_COLUMNS = [
   { id: 'todo', label: 'To Do', color: '#94a3b8', tasks: [] },
   { id: 'in-progress', label: 'In Progress', color: '#4FC3F7', tasks: [] },
   { id: 'done', label: 'Done', color: '#A5D6A7', tasks: [] },
 ];
+
+/** Merge flat stored tasks back into kanban column structure */
+function buildColumns(storedTasks) {
+  const cols = DEFAULT_COLUMNS.map((c) => ({ ...c, tasks: [] }));
+  storedTasks.forEach((t) => {
+    const col = cols.find((c) => c.id === (t.colId || 'todo'));
+    if (col) col.tasks.push(t);
+  });
+  return cols;
+}
+
+/** Flatten columns back to a tasks array for storage */
+function flattenColumns(columns) {
+  return columns.flatMap((c) => c.tasks.map((t) => ({ ...t, colId: c.id })));
+}
 
 const FILTERS = ['All', 'High', 'Medium', 'Low'];
 
@@ -108,12 +124,17 @@ function AddTaskForm({ colId, onAdd, onCancel }) {
 }
 
 export default function Tasks() {
-  const [columns, setColumns] = useState(initialColumns);
+  const [columns, setColumns] = useState(() => buildColumns(store.getTasks()));
   const [addingTo, setAddingTo] = useState(null);
   const [filter, setFilter] = useState('All');
   const [showFilter, setShowFilter] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', priority: 'medium', colId: 'todo' });
+
+  // Persist to store whenever columns change
+  useEffect(() => {
+    store.setTasks(flattenColumns(columns));
+  }, [columns]);
 
   const totalTasks = columns.reduce((s, c) => s + c.tasks.length, 0);
   const doneTasks = columns.find((c) => c.id === 'done')?.tasks.length ?? 0;

@@ -1,0 +1,279 @@
+import { useState, useEffect } from 'react';
+import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2 } from 'lucide-react';
+import axios from 'axios';
+import TopBar from '../components/TopBar';
+
+export default function GitHubAnalytics() {
+  const [profile, setProfile] = useState(null);
+  const [repos, setRepos] = useState([]);
+  const [selectedRepo, setSelectedRepo] = useState(null);
+  const [commits, setCommits] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [commitsLoading, setCommitsLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const providerToken = localStorage.getItem('provider_token') || '';
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      // Fetch profile & repos in parallel
+      const [profileRes, reposRes] = await Promise.all([
+        axios.get('http://localhost:5000/api/github/profile', {
+          headers: { 'x-provider-token': providerToken }
+        }),
+        axios.get('http://localhost:5000/api/github/repos', {
+          headers: { 'x-provider-token': providerToken }
+        })
+      ]);
+
+      setProfile(profileRes.data);
+      setRepos(reposRes.data);
+
+      if (reposRes.data.length > 0) {
+        setSelectedRepo(reposRes.data[0]);
+      } else {
+        setLoading(false);
+      }
+    } catch (err) {
+      console.error('Error fetching GitHub analytics:', err);
+      setError(err.response?.data?.error || 'Failed to load GitHub data. Ensure you are signed in and have authorized repository access.');
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (providerToken) {
+      fetchData();
+    } else {
+      setError('GitHub provider token is missing. Please log in with GitHub to retrieve real-time statistics.');
+      setLoading(false);
+    }
+  }, [providerToken]);
+
+  useEffect(() => {
+    const fetchCommits = async () => {
+      if (!selectedRepo) return;
+      try {
+        setCommitsLoading(true);
+        const res = await axios.get(`http://localhost:5000/api/github/commits?repo=${selectedRepo.full_name}`, {
+          headers: { 'x-provider-token': providerToken }
+        });
+        setCommits(res.data);
+      } catch (err) {
+        console.error('Error fetching commits:', err);
+      } finally {
+        setCommitsLoading(false);
+        setLoading(false);
+      }
+    };
+
+    fetchCommits();
+  }, [selectedRepo, providerToken]);
+
+  return (
+    <div className="flex flex-col h-full bg-[#0D0D0F] text-[#e2e8f0]">
+      <TopBar
+        title="GitHub Analytics"
+        subtitle="Real-time contribution timelines, repository statuses, and analytics"
+        actions={
+          <button
+            onClick={fetchData}
+            disabled={loading}
+            className="btn-primary flex items-center gap-2 transition-all duration-300 disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            Sync Dashboard
+          </button>
+        }
+      />
+
+      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+        {/* Error State */}
+        {error && (
+          <div className="card border border-[#EF9A9A]/20 bg-[#EF9A9A]/5 p-6 rounded-2xl flex flex-col items-center justify-center text-center max-w-2xl mx-auto">
+            <ShieldCheck size={40} className="text-[#EF9A9A] mb-3" />
+            <h3 className="text-base font-semibold text-white mb-2">Authentication Scopes Required</h3>
+            <p className="text-sm text-[#94a3b8] mb-4">{error}</p>
+            <button
+              onClick={() => window.location.href = '/login'}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#0D0D0F] bg-white hover:bg-slate-200 transition-colors"
+            >
+              Re-authorize GitHub
+            </button>
+          </div>
+        )}
+
+        {loading && !error && (
+          <div className="flex flex-col items-center justify-center h-[350px] gap-3">
+            <RefreshCw size={24} className="text-[#4FC3F7] animate-spin" />
+            <p className="text-xs text-[#64748b]">Fetching your real-time repository stats...</p>
+          </div>
+        )}
+
+        {!loading && !error && (
+          <>
+            {/* Upper Stats grid */}
+            <div className="grid grid-cols-4 gap-4">
+              {[
+                { label: 'Followers', value: profile?.followers || '0', color: '#4FC3F7', icon: User },
+                { label: 'Public Repositories', value: profile?.public_repos || '0', color: '#CE93D8', icon: FolderGit2 },
+                { label: 'Selected Repo Stars', value: selectedRepo?.stars || '0', color: '#FFAB40', icon: Star },
+                { label: 'Active Repo language', value: selectedRepo?.language || 'None', color: '#A5D6A7', icon: GitBranch },
+              ].map((s) => {
+                const Icon = s.icon;
+                return (
+                  <div key={s.label} className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B', padding: '20px' }}>
+                    <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${s.color}, transparent)` }} />
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <p className="text-xs" style={{ color: '#64748b' }}>{s.label}</p>
+                        <p className="text-2xl font-bold text-white mt-2.5">{s.value}</p>
+                      </div>
+                      <div className="p-2 rounded-lg" style={{ background: `${s.color}15`, color: s.color }}>
+                        <Icon size={16} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Profile Overview Card */}
+            {profile && (
+              <div className="card relative overflow-hidden flex items-center justify-between p-6 rounded-2xl" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
+                <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
+                <div className="flex items-center gap-5">
+                  <img src={profile.avatar} alt="Avatar" className="w-16 h-16 rounded-2xl border border-white/[0.08] shadow-lg" />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-white leading-none">{profile.name || profile.username}</h2>
+                      <span className="text-xs text-[#64748b]">@{profile.username}</span>
+                    </div>
+                    <p className="text-xs text-[#94a3b8] mt-2 max-w-lg">{profile.bio || 'Developer dashboard active.'}</p>
+                  </div>
+                </div>
+                <a
+                  href={profile.profile_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border border-white/[0.06] bg-[#161619] text-[#cbd5e1] hover:bg-[#1C1C20] transition-colors"
+                >
+                  <ExternalLink size={12} />
+                  View GitHub Profile
+                </a>
+              </div>
+            )}
+
+            {/* Core Analytics: Left Repo List, Right Commit Timeline */}
+            <div className="grid grid-cols-12 gap-6 items-start">
+              {/* Left Column: Repository selector */}
+              <div className="col-span-5 space-y-3.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748b] px-1">Your Repositories</h3>
+                <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+                  {repos.map((r) => {
+                    const isActive = selectedRepo?.id === r.id;
+                    const accentColor = r.private ? '#EF9A9A' : '#4FC3F7';
+                    return (
+                      <div
+                        key={r.id}
+                        onClick={() => setSelectedRepo(r)}
+                        className={`card relative p-4 rounded-xl cursor-pointer transition-all duration-300 ${
+                          isActive ? 'bg-[#161619]/80' : 'bg-transparent hover:bg-[#161619]/30'
+                        }`}
+                        style={{
+                          boxShadow: '0 0 0 1px #27272B',
+                          borderLeft: isActive ? `3px solid ${accentColor}` : '3px solid transparent'
+                        }}
+                      >
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <span className="text-xs font-bold" style={{ color: isActive ? accentColor : '#cbd5e1' }}>{r.name}</span>
+                            <p className="text-[11px] text-[#64748b] mt-1 line-clamp-1">{r.description || 'No description provided'}</p>
+                          </div>
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full`} style={{ background: r.private ? 'rgba(239,154,154,0.1)' : 'rgba(79,195,247,0.1)', color: accentColor }}>
+                            {r.private ? 'Private' : 'Public'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-4 mt-3 text-[11px] text-[#64748b]">
+                          {r.language && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full" style={{ background: accentColor }} />
+                              {r.language}
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1"><Star size={11} />{r.stars}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right Column: Active repository commit logs */}
+              <div className="col-span-7 space-y-3.5">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748b]">Commit History</h3>
+                  {selectedRepo && (
+                    <span className="text-[10px] text-[#4FC3F7] font-semibold">{selectedRepo.full_name}</span>
+                  )}
+                </div>
+
+                <div className="card relative p-6 rounded-2xl" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
+                  {commitsLoading ? (
+                    <div className="flex flex-col items-center justify-center py-20 gap-2">
+                      <RefreshCw size={18} className="text-[#4FC3F7] animate-spin" />
+                      <p className="text-[11px] text-[#64748b]">Loading commits timeline...</p>
+                    </div>
+                  ) : commits.length === 0 ? (
+                    <div className="text-center py-20 text-sm text-[#64748b]">
+                      No recent commits found for this repository.
+                    </div>
+                  ) : (
+                    <div className="relative pl-6 border-l border-white/[0.06] space-y-6">
+                      {commits.map((c, idx) => (
+                        <div key={c.sha} className="relative group">
+                          {/* Timeline node icon */}
+                          <div className="absolute left-[-31px] top-1.5 w-4 h-4 rounded-full border-2 border-[#161619] bg-[#4FC3F7] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                            <GitCommit size={8} className="text-black" />
+                          </div>
+
+                          <div className="flex justify-between items-start gap-4">
+                            <div>
+                              <p className="text-xs font-semibold text-white group-hover:text-[#4FC3F7] transition-colors">{c.message}</p>
+                              <div className="flex items-center gap-2 mt-2">
+                                {c.avatar ? (
+                                  <img src={c.avatar} alt="Avatar" className="w-4.5 h-4.5 rounded-full border border-white/[0.1]" />
+                                ) : (
+                                  <div className="w-4.5 h-4.5 rounded-full bg-slate-800 flex items-center justify-center text-[8px] font-bold">U</div>
+                                )}
+                                <span className="text-[11px] text-[#94a3b8]">{c.author}</span>
+                                <span className="text-[10px] text-[#475569]">·</span>
+                                <span className="text-[10px] text-[#64748b]">{new Date(c.date).toLocaleDateString()}</span>
+                              </div>
+                            </div>
+                            
+                            <a
+                              href={c.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[10px] font-mono px-2 py-0.5 rounded border border-white/[0.04] bg-[#161619] text-[#64748b] hover:text-[#4FC3F7] hover:border-[#4FC3F7]/20 transition-all flex-shrink-0"
+                            >
+                              {c.sha.slice(0, 7)}
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

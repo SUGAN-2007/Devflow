@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { User, Palette, Shield, ChevronRight, Check, Moon, Sun, CheckCircle2, X, Eye, EyeOff } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { User, Palette, Shield, ChevronRight, Check, Moon, Sun, CheckCircle2, X, Eye, EyeOff, GitBranch, Lock } from 'lucide-react';
 import TopBar from '../components/TopBar';
+import { supabase } from '../supabase';
 
 const accentColors = [
   { name: 'Cyan', value: '#4FC3F7' },
@@ -81,15 +82,25 @@ export default function Settings() {
   const [activeSection, setActiveSection] = useState('profile');
   const [toast, setToast] = useState(null);
 
-  // Profile state
-  const [profile, setProfile] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    bio: '',
-    github: '',
-  });
-  const [profileErrors, setProfileErrors] = useState({});
+  // GitHub profile from session — read-only
+  const [ghProfile, setGhProfile] = useState(null);
+  const [profileErrors] = useState({});
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!session) return;
+      const meta = session.user?.user_metadata || {};
+      setGhProfile({
+        name: meta.full_name || meta.name || meta.user_name || '',
+        username: meta.user_name || meta.preferred_username || '',
+        email: session.user?.email || meta.email || '',
+        avatar: meta.avatar_url || '',
+        bio: meta.bio || '',
+        location: meta.location || '',
+        provider: session.user?.app_metadata?.provider || 'github',
+      });
+    });
+  }, []);
 
   // Appearance state
   const [selectedAccent, setSelectedAccent] = useState('#4FC3F7');
@@ -159,9 +170,11 @@ export default function Settings() {
         title="Settings"
         subtitle="Manage your account and preferences"
         actions={
-          <button className="btn-primary" onClick={handleSave}>
-            Save Changes
-          </button>
+          activeSection !== 'profile' ? (
+            <button className="btn-primary" onClick={handleSave}>
+              Save Changes
+            </button>
+          ) : null
         }
       />
 
@@ -197,13 +210,13 @@ export default function Settings() {
         <div className="flex-1 overflow-y-auto p-8">
           <div className="max-w-xl space-y-6">
 
-            {/* ── PROFILE ── */}
+            {/* ── PROFILE — read-only from GitHub ── */}
             {activeSection === 'profile' && (
               <>
                 <div>
                   <h2 className="text-base font-semibold text-white mb-1">Profile</h2>
                   <p className="text-sm" style={{ color: '#64748b' }}>
-                    Manage your personal information
+                    Your profile information is synced from GitHub and cannot be edited here.
                   </p>
                 </div>
 
@@ -211,117 +224,72 @@ export default function Settings() {
                   className="card"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.15)' }}
                 >
-                  <div
-                    className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }}
-                  />
+                  <div className="absolute top-0 left-0 right-0 h-px"
+                    style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
 
-                  {/* Avatar row */}
+                  {/* Avatar + name banner */}
                   <div className="flex items-center gap-4 mb-6">
-                    <div
-                      className="w-16 h-16 rounded-2xl flex items-center justify-center text-xl font-bold flex-shrink-0 select-none"
-                      style={{ background: 'linear-gradient(135deg, #4FC3F7, #CE93D8)', color: '#0D0D0F' }}
-                    >
-                      {profile.firstName ? profile.firstName[0].toUpperCase() : profile.email ? profile.email[0].toUpperCase() : '?'}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-white">
-                        {profile.firstName || profile.lastName
-                          ? `${profile.firstName} ${profile.lastName}`.trim()
-                          : 'Your Name'}
-                      </p>
-                      <p className="text-xs mb-2" style={{ color: '#64748b' }}>
-                        {profile.email || 'your@email.com'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="label">
-                          First name <span style={{ color: '#EF9A9A' }}>*</span>
-                        </label>
-                        <input
-                          className="input"
-                          placeholder="First name"
-                          value={profile.firstName}
-                          onChange={(e) => {
-                            setProfile((p) => ({ ...p, firstName: e.target.value }));
-                            setProfileErrors((e2) => ({ ...e2, firstName: '' }));
-                          }}
-                          style={profileErrors.firstName ? { borderColor: '#EF9A9A' } : {}}
-                        />
-                        {profileErrors.firstName && (
-                          <p className="text-[11px] mt-1" style={{ color: '#EF9A9A' }}>
-                            {profileErrors.firstName}
-                          </p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="label">Last name</label>
-                        <input
-                          className="input"
-                          placeholder="Last name"
-                          value={profile.lastName}
-                          onChange={(e) => setProfile((p) => ({ ...p, lastName: e.target.value }))}
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="label">
-                        Email address <span style={{ color: '#EF9A9A' }}>*</span>
-                      </label>
-                      <input
-                        className="input"
-                        placeholder="email@example.com"
-                        value={profile.email}
-                        onChange={(e) => {
-                          setProfile((p) => ({ ...p, email: e.target.value }));
-                          setProfileErrors((e2) => ({ ...e2, email: '' }));
-                        }}
-                        style={profileErrors.email ? { borderColor: '#EF9A9A' } : {}}
+                    {ghProfile?.avatar ? (
+                      <img
+                        src={ghProfile.avatar}
+                        alt={ghProfile.name}
+                        className="w-16 h-16 rounded-2xl object-cover flex-shrink-0"
+                        style={{ border: '2px solid rgba(79,195,247,0.3)' }}
                       />
-                      {profileErrors.email && (
-                        <p className="text-[11px] mt-1" style={{ color: '#EF9A9A' }}>
-                          {profileErrors.email}
-                        </p>
-                      )}
-                    </div>
-
+                    ) : (
+                      <div
+                        className="w-16 h-16 rounded-2xl flex items-center justify-center text-xl font-bold flex-shrink-0"
+                        style={{ background: 'linear-gradient(135deg, #4FC3F7, #CE93D8)', color: '#0D0D0F' }}
+                      >
+                        {ghProfile?.name?.[0]?.toUpperCase() || ghProfile?.username?.[0]?.toUpperCase() || '?'}
+                      </div>
+                    )}
                     <div>
-                      <label className="label">Bio</label>
-                      <textarea
-                        className="input resize-none"
-                        rows={3}
-                        placeholder="Tell us a bit about yourself..."
-                        value={profile.bio}
-                        onChange={(e) => setProfile((p) => ({ ...p, bio: e.target.value }))}
-                      />
-                      <p className="text-[11px] mt-1 text-right" style={{ color: '#475569' }}>
-                        {profile.bio.length}/200
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="label">GitHub username</label>
-                      <div className="relative">
-                        <span
-                          className="absolute left-3 top-1/2 -translate-y-1/2 text-sm select-none"
-                          style={{ color: '#475569' }}
-                        >
-                          github.com/
+                      <p className="text-sm font-semibold text-white">{ghProfile?.name || '—'}</p>
+                      <p className="text-xs" style={{ color: '#64748b' }}>{ghProfile?.email || '—'}</p>
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        <GitBranch size={11} style={{ color: '#4FC3F7' }} />
+                        <span className="text-[11px]" style={{ color: '#4FC3F7' }}>
+                          github.com/{ghProfile?.username || '—'}
                         </span>
-                        <input
-                          className="input pl-24"
-                          placeholder="username"
-                          value={profile.github}
-                          onChange={(e) => setProfile((p) => ({ ...p, github: e.target.value }))}
-                        />
                       </div>
                     </div>
+                    <div className="ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full"
+                      style={{ background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.2)' }}>
+                      <Lock size={10} style={{ color: '#4FC3F7' }} />
+                      <span className="text-[10px] font-medium" style={{ color: '#4FC3F7' }}>GitHub Synced</span>
+                    </div>
                   </div>
+
+                  {/* Read-only info rows */}
+                  <div className="space-y-3">
+                    {[
+                      { label: 'Full Name', value: ghProfile?.name },
+                      { label: 'Username', value: ghProfile?.username ? `@${ghProfile.username}` : undefined },
+                      { label: 'Email', value: ghProfile?.email },
+                      { label: 'Bio', value: ghProfile?.bio },
+                      { label: 'Location', value: ghProfile?.location },
+                      { label: 'Connected via', value: ghProfile?.provider ? ghProfile.provider.charAt(0).toUpperCase() + ghProfile.provider.slice(1) : undefined },
+                    ].map(({ label, value }) => (
+                      <div key={label}
+                        className="flex items-start justify-between py-3 px-1"
+                        style={{ borderBottom: '1px solid #1e1e22' }}
+                      >
+                        <span className="text-xs font-medium" style={{ color: '#64748b', minWidth: 120 }}>{label}</span>
+                        <span className="text-xs text-right" style={{ color: value ? '#e2e8f0' : '#3f3f46' }}>
+                          {value || 'Not provided'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] mt-5" style={{ color: '#3f3f46' }}>
+                    To update this information, visit your{' '}
+                    <a href="https://github.com/settings/profile" target="_blank" rel="noreferrer"
+                      className="underline hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
+                      GitHub profile settings
+                    </a>.
+                  </p>
                 </div>
               </>
             )}
@@ -332,7 +300,7 @@ export default function Settings() {
                 <div>
                   <h2 className="text-base font-semibold text-white mb-1">Appearance</h2>
                   <p className="text-sm" style={{ color: '#64748b' }}>
-                    Customize how DevFlow looks and feels
+                    Customize how GitLytics looks and feels
                   </p>
                 </div>
 
