@@ -200,9 +200,12 @@ export default function Dashboard() {
 
   // Listen for store updates from other tabs/pages
   useEffect(() => {
-    const onStorage = () => {
+    const onStorage = (e) => {
       setTasks(store.getTasks());
       setHabits(store.getHabits());
+      if (!e || e.key === 'devflow_ai_summary') {
+        setAiSummary(localStorage.getItem('devflow_ai_summary') || '');
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -253,39 +256,10 @@ export default function Dashboard() {
     }
   }, [getProviderToken]);
 
-  // ---- Fetch AI summary from backend ----
-  const fetchAiSummary = useCallback(async (currentDb = dbData, currentGrid = heatmapGrid) => {
-    if (!currentDb) return;
-    try {
-      setAiLoading(true);
-      const res = await axios.post('http://localhost:5000/api/ai/summary', {
-        activity: currentDb.activity || [],
-        stats: currentDb.stats || {},
-        heatmapGrid: currentGrid || [],
-        username: currentDb.profile?.name || 'Developer'
-      });
-      const text = res.data.summary || '';
-      setAiSummary(text);
-      localStorage.setItem('devflow_ai_summary', text);
-    } catch (err) {
-      console.error('AI summary fetch error:', err);
-      setAiSummary('Unable to generate AI insight at the moment. Please ensure OpenRouter key is set.');
-    } finally {
-      setAiLoading(false);
-    }
-  }, [dbData, heatmapGrid]);
-
   useEffect(() => {
     fetchDashboardData();
     fetchHeatmap();
   }, [fetchDashboardData, fetchHeatmap]);
-
-  // Auto-fetch AI summary once we have the dashboard stats and heatmap
-  useEffect(() => {
-    if (dbData && heatmapGrid.length > 0 && !aiSummary && !aiLoading) {
-      fetchAiSummary(dbData, heatmapGrid);
-    }
-  }, [dbData, heatmapGrid, aiSummary, aiLoading, fetchAiSummary]);
 
   // ---- Task helpers ----
   // "To Do" column tasks shown as today's checklist; toggling moves them to Done
@@ -326,25 +300,24 @@ export default function Dashboard() {
   const totalTaskCount = allTasks.length;
 
   const stats = [
-    { label: 'Commits Today', value: dbData?.stats?.commitsToday ?? '—', change: `+${dbData?.stats?.commitsToday ?? 0}`, color: '#4FC3F7' },
-    { label: 'Open PRs', value: dbData?.stats?.openPRs ?? '—', change: `+${dbData?.stats?.openPRs ?? 0}`, color: '#CE93D8' },
-    { label: 'Tasks Done', value: `${checkedToday}/${totalTaskCount}`, change: totalTaskCount > 0 ? `${Math.round((checkedToday / totalTaskCount) * 100)}%` : '0%', color: '#A5D6A7' },
-    { label: 'Total Repos', value: dbData?.stats?.totalRepos ?? '—', change: 'Live', color: '#FFAB40' },
+    { label: 'Commits Today', value: dbData?.stats?.commitsToday ?? '—', change: `+${dbData?.stats?.commitsToday ?? 0}`, color: 'var(--color-accent-cyan)' },
+    { label: 'Open PRs', value: dbData?.stats?.openPRs ?? '—', change: `+${dbData?.stats?.openPRs ?? 0}`, color: 'var(--color-accent-purple)' },
+    { label: 'Tasks Done', value: `${checkedToday}/${totalTaskCount}`, change: totalTaskCount > 0 ? `${Math.round((checkedToday / totalTaskCount) * 100)}%` : '0%', color: 'var(--color-accent-green)' },
+    { label: 'Total Repos', value: dbData?.stats?.totalRepos ?? '—', change: 'Live', color: 'var(--color-accent-orange)' },
   ];
 
   return (
-    <div className="flex flex-col h-full bg-[#0D0D0F] text-[#e2e8f0]">
+    <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
       <TopBar
         title="Dashboard"
         subtitle={`Good morning, ${dbData?.profile?.name || 'Developer'} — here's your overview`}
         actions={
           <>
             <button className="btn-primary flex items-center gap-2" onClick={async () => {
-              setAiSummary('');
               fetchDashboardData();
               fetchHeatmap();
             }}>
-              <RefreshCw size={14} className={loading || aiLoading ? 'animate-spin' : ''} />
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
               Sync Stats
             </button>
           </>
@@ -382,15 +355,15 @@ export default function Dashboard() {
             <div className="grid grid-cols-4 gap-4">
               {stats.map((s) => (
                 <div key={s.label} className="card relative overflow-hidden"
-                  style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 ${s.color}25` }}>
+                  style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${s.color} 15%, transparent)` }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: `linear-gradient(90deg, transparent, ${s.color}, transparent)` }} />
                   <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full pointer-events-none"
-                    style={{ background: `radial-gradient(circle, ${s.color}15 0%, transparent 70%)` }} />
+                    style={{ background: `radial-gradient(circle, color-mix(in srgb, ${s.color} 8%, transparent) 0%, transparent 70%)` }} />
                   <p className="text-xs font-medium" style={{ color: '#64748b' }}>{s.label}</p>
                   <p className="text-3xl font-bold text-white mt-2 mb-1">{s.value}</p>
                   <span className="text-xs font-medium px-1.5 py-0.5 rounded"
-                    style={{ background: `${s.color}15`, color: s.color }}>
+                    style={{ background: `color-mix(in srgb, ${s.color} 10%, transparent)`, color: s.color }}>
                     {s.change}
                   </span>
                 </div>
@@ -399,9 +372,9 @@ export default function Dashboard() {
 
             <div className="grid grid-cols-3 gap-6">
               {/* Activity Feed */}
-              <div className="col-span-1 card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.15)' }}>
+              <div className="col-span-1 card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 15%, transparent)' }}>
                 <div className="absolute top-0 left-0 right-0 h-px"
-                  style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
+                  style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
                 <h3 className="text-sm font-semibold text-white mb-4">Live Activity Feed</h3>
                 <div className="space-y-4 max-h-[380px] overflow-y-auto pr-1">
                   {!dbData?.activity || dbData.activity.length === 0 ? (
@@ -412,8 +385,8 @@ export default function Dashboard() {
                       return (
                         <div key={i} className="flex items-start gap-3 group">
                           <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-                            style={{ background: 'rgba(79,195,247,0.1)' }}>
-                            <Icon size={12} className="text-[#4FC3F7]" />
+                            style={{ background: 'color-mix(in srgb, var(--color-accent-cyan) 10%, transparent)' }}>
+                            <Icon size={12} style={{ color: 'var(--color-accent-cyan)' }} />
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-xs" style={{ color: '#cbd5e1' }}>
@@ -433,39 +406,17 @@ export default function Dashboard() {
               <div className="col-span-1 space-y-4">
                 {/* AI Summary */}
                 <div className="card relative overflow-hidden"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(206,147,216,0.2)' }}>
+                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, #CE93D8, transparent)' }} />
+                    style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
                   <div className="flex items-center gap-2 mb-3">
-                    <Sparkles size={14} style={{ color: '#CE93D8' }} className={aiLoading ? 'animate-pulse' : ''} />
+                    <Sparkles size={14} style={{ color: 'var(--color-accent-purple)' }} />
                     <h3 className="text-sm font-semibold text-white">AI Assistant</h3>
-                    {aiLoading ? (
-                      <span className="text-[10px] text-[#CE93D8] ml-auto animate-pulse flex items-center gap-1">
-                        <RefreshCw size={10} className="animate-spin" /> Thinking...
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() => fetchAiSummary()}
-                        disabled={!dbData}
-                        className="text-[10px] text-[#CE93D8] hover:text-white transition ml-auto flex items-center gap-1 bg-none border-none p-0 cursor-pointer"
-                        title="Regenerate summary"
-                      >
-                        <RefreshCw size={10} /> Regenerate
-                      </button>
-                    )}
                   </div>
                   
-                  {aiLoading ? (
-                    <div className="space-y-2 py-1">
-                      <div className="h-3 bg-[#27272B] rounded animate-pulse w-full" />
-                      <div className="h-3 bg-[#27272B] rounded animate-pulse w-5/6" />
-                      <div className="h-3 bg-[#27272B] rounded animate-pulse w-2/3" />
-                    </div>
-                  ) : (
-                    <p className="text-xs leading-relaxed text-[#cbd5e1] font-medium italic">
-                      {aiSummary ? `"${aiSummary}"` : 'No insights generated yet. Sync stats to trigger.'}
-                    </p>
-                  )}
+                  <p className="text-xs leading-relaxed text-[#cbd5e1] font-medium italic">
+                    {aiSummary ? `"${aiSummary}"` : 'No insights generated yet. Go to the AI Summary page to generate.'}
+                  </p>
                 </div>
 
                 {/* Commit Heatmap — real data, GitHub-style B&W */}
@@ -486,9 +437,9 @@ export default function Dashboard() {
               <div className="col-span-1 space-y-4">
                 {/* Today's Checklist — from Tasks page */}
                 <div className="card relative overflow-hidden"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(165,214,167,0.15)' }}>
+                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-green) 15%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, #A5D6A7, transparent)' }} />
+                    style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-green), transparent)' }} />
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Today's Checklist</h3>
                     <div className="flex items-center gap-2">
@@ -509,7 +460,7 @@ export default function Dashboard() {
                           <button key={t.id} onClick={() => toggleTask(t.id)}
                             className="flex items-center gap-2.5 w-full text-left group">
                             {isDone
-                              ? <CheckCircle2 size={15} style={{ color: '#A5D6A7' }} />
+                              ? <CheckCircle2 size={15} style={{ color: 'var(--color-accent-green)' }} />
                               : <Circle size={15} style={{ color: '#475569' }} className="group-hover:text-slate-300 transition-colors" />}
                             <span className={`text-xs flex-1 transition-all ${isDone ? 'line-through' : ''}`}
                               style={{ color: isDone ? '#475569' : '#cbd5e1' }}>
@@ -541,16 +492,16 @@ export default function Dashboard() {
                   <div className="mt-3">
                     <div className="progress-bar">
                       <div className="progress-fill transition-all duration-500"
-                        style={{ width: `${totalTaskCount > 0 ? (checkedToday / totalTaskCount) * 100 : 0}%`, background: 'linear-gradient(90deg, #A5D6A7, #66BB6A)' }} />
+                        style={{ width: `${totalTaskCount > 0 ? (checkedToday / totalTaskCount) * 100 : 0}%`, background: 'var(--color-accent-green)' }} />
                     </div>
                   </div>
                 </div>
 
                 {/* Habits Today — from HabitTracker page */}
                 <div className="card relative overflow-hidden"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(239,154,154,0.15)' }}>
+                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-pink) 15%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, #EF9A9A, transparent)' }} />
+                    style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-pink), transparent)' }} />
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Habits Today</h3>
                     <a href="/habits" className="text-[10px] flex items-center gap-0.5 hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>

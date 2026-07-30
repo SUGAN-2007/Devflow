@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2 } from 'lucide-react';
+import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2, ShieldCheck } from 'lucide-react';
 import axios from 'axios';
 import TopBar from '../components/TopBar';
 
@@ -74,7 +74,7 @@ export default function GitHubAnalytics() {
   }, [selectedRepo, providerToken]);
 
   return (
-    <div className="flex flex-col h-full bg-[#0D0D0F] text-[#e2e8f0]">
+    <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
       <TopBar
         title="GitHub Analytics"
         subtitle="Real-time contribution timelines, repository statuses, and analytics"
@@ -118,10 +118,10 @@ export default function GitHubAnalytics() {
             {/* Upper Stats grid */}
             <div className="grid grid-cols-4 gap-4">
               {[
-                { label: 'Followers', value: profile?.followers || '0', color: '#4FC3F7', icon: User },
-                { label: 'Public Repositories', value: profile?.public_repos || '0', color: '#CE93D8', icon: FolderGit2 },
-                { label: 'Selected Repo Stars', value: selectedRepo?.stars || '0', color: '#FFAB40', icon: Star },
-                { label: 'Active Repo language', value: selectedRepo?.language || 'None', color: '#A5D6A7', icon: GitBranch },
+                { label: 'Followers', value: profile?.followers || '0', color: 'var(--color-accent-cyan)', icon: User },
+                { label: 'Public Repositories', value: profile?.public_repos || '0', color: 'var(--color-accent-purple)', icon: FolderGit2 },
+                { label: 'Selected Repo Stars', value: selectedRepo?.stars || '0', color: 'var(--color-accent-orange)', icon: Star },
+                { label: 'Active Repo language', value: selectedRepo?.language || 'None', color: 'var(--color-accent-green)', icon: GitBranch },
               ].map((s) => {
                 const Icon = s.icon;
                 return (
@@ -132,7 +132,7 @@ export default function GitHubAnalytics() {
                         <p className="text-xs" style={{ color: '#64748b' }}>{s.label}</p>
                         <p className="text-2xl font-bold text-white mt-2.5">{s.value}</p>
                       </div>
-                      <div className="p-2 rounded-lg" style={{ background: `${s.color}15`, color: s.color }}>
+                      <div className="p-2 rounded-lg" style={{ background: `color-mix(in srgb, ${s.color} 10%, transparent)`, color: s.color }}>
                         <Icon size={16} />
                       </div>
                     </div>
@@ -175,9 +175,9 @@ export default function GitHubAnalytics() {
                 <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
                   {repos.map((r) => {
                     const isActive = selectedRepo?.id === r.id;
-                    const accentColor = r.private ? '#EF9A9A' : '#4FC3F7';
+                    const accentColor = r.private ? 'var(--color-accent-pink)' : 'var(--color-accent-cyan)';
                     return (
-                      <div
+                       <div
                         key={r.id}
                         onClick={() => setSelectedRepo(r)}
                         className={`card relative p-4 rounded-xl cursor-pointer transition-all duration-300 ${
@@ -193,7 +193,7 @@ export default function GitHubAnalytics() {
                             <span className="text-xs font-bold" style={{ color: isActive ? accentColor : '#cbd5e1' }}>{r.name}</span>
                             <p className="text-[11px] text-[#64748b] mt-1 line-clamp-1">{r.description || 'No description provided'}</p>
                           </div>
-                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full`} style={{ background: r.private ? 'rgba(239,154,154,0.1)' : 'rgba(79,195,247,0.1)', color: accentColor }}>
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full`} style={{ background: `color-mix(in srgb, ${accentColor} 10%, transparent)`, color: accentColor }}>
                             {r.private ? 'Private' : 'Public'}
                           </span>
                         </div>
@@ -217,14 +217,14 @@ export default function GitHubAnalytics() {
                 <div className="flex items-center justify-between px-1">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748b]">Commit History</h3>
                   {selectedRepo && (
-                    <span className="text-[10px] text-[#4FC3F7] font-semibold">{selectedRepo.full_name}</span>
+                    <span className="text-[10px] font-semibold" style={{ color: 'var(--color-accent-cyan)' }}>{selectedRepo.full_name}</span>
                   )}
                 </div>
 
                 <div className="card relative p-6 rounded-2xl" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
                   {commitsLoading ? (
                     <div className="flex flex-col items-center justify-center py-20 gap-2">
-                      <RefreshCw size={18} className="text-[#4FC3F7] animate-spin" />
+                      <RefreshCw size={18} className="animate-spin" style={{ color: 'var(--color-accent-cyan)' }} />
                       <p className="text-[11px] text-[#64748b]">Loading commits timeline...</p>
                     </div>
                   ) : commits.length === 0 ? (
@@ -236,13 +236,17 @@ export default function GitHubAnalytics() {
                       {commits.map((c, idx) => (
                         <div key={c.sha} className="relative group">
                           {/* Timeline node icon */}
-                          <div className="absolute left-[-31px] top-1.5 w-4 h-4 rounded-full border-2 border-[#161619] bg-[#4FC3F7] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                          <div className="absolute left-[-31px] top-1.5 w-4 h-4 rounded-full border-2 border-[#161619] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform"
+                            style={{ background: 'var(--color-accent-cyan)' }}>
                             <GitCommit size={8} className="text-black" />
                           </div>
 
                           <div className="flex justify-between items-start gap-4">
                             <div>
-                              <p className="text-xs font-semibold text-white group-hover:text-[#4FC3F7] transition-colors">{c.message}</p>
+                              <p className="text-xs font-semibold text-white transition-colors"
+                                style={{ '--hover-color': 'var(--color-accent-cyan)' }}
+                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-accent-cyan)'}
+                                onMouseLeave={(e) => e.currentTarget.style.color = '#ffffff'}>{c.message}</p>
                               <div className="flex items-center gap-2 mt-2">
                                 {c.avatar ? (
                                   <img src={c.avatar} alt="Avatar" className="w-4.5 h-4.5 rounded-full border border-white/[0.1]" />
@@ -259,7 +263,10 @@ export default function GitHubAnalytics() {
                               href={c.url}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-[10px] font-mono px-2 py-0.5 rounded border border-white/[0.04] bg-[#161619] text-[#64748b] hover:text-[#4FC3F7] hover:border-[#4FC3F7]/20 transition-all flex-shrink-0"
+                              className="text-[10px] font-mono px-2 py-0.5 rounded border border-white/[0.04] bg-[#161619] text-[#64748b] transition-all flex-shrink-0"
+                              style={{ '--hover-color': 'var(--color-accent-cyan)' }}
+                              onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-accent-cyan)'; e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--color-accent-cyan) 20%, transparent)'; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.04)'; }}
                             >
                               {c.sha.slice(0, 7)}
                             </a>

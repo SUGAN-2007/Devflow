@@ -1,20 +1,24 @@
 import { useState, useEffect } from 'react';
-import { User, Palette, Shield, ChevronRight, Check, Moon, Sun, CheckCircle2, X, Eye, EyeOff, GitBranch, Lock } from 'lucide-react';
+import { User, Palette, ChevronRight, Check, Moon, Sun, CheckCircle2, X, GitBranch, Lock } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { supabase } from '../supabase';
+import { store } from '../store';
+import { applyThemeSettings } from '../App';
 
 const accentColors = [
+  { name: 'Linear', value: '#5E6AD2' },
   { name: 'Cyan', value: '#4FC3F7' },
   { name: 'Green', value: '#A5D6A7' },
   { name: 'Orange', value: '#FFAB40' },
   { name: 'Pink', value: '#EF9A9A' },
   { name: 'Purple', value: '#CE93D8' },
+  { name: 'White', value: '#FFFFFF' },
+  { name: 'Mix', value: 'linear-gradient(135deg, #4FC3F7, #A5D6A7, #FFAB40, #CE93D8)' },
 ];
 
 const sections = [
-  { id: 'profile', icon: User, label: 'Profile', color: '#4FC3F7' },
-  { id: 'appearance', icon: Palette, label: 'Appearance', color: '#CE93D8' },
-  { id: 'security', icon: Shield, label: 'Security', color: '#EF9A9A' },
+  { id: 'profile', icon: User, label: 'Profile', color: 'var(--color-accent-cyan)' },
+  { id: 'appearance', icon: Palette, label: 'Appearance', color: 'var(--color-accent-purple)' },
 ];
 
 function Toggle({ value, onChange }) {
@@ -23,7 +27,7 @@ function Toggle({ value, onChange }) {
       onClick={() => onChange(!value)}
       className="relative w-10 h-5 rounded-full transition-all duration-200 flex-shrink-0"
       style={{
-        background: value ? '#4FC3F7' : '#27272B',
+        background: value ? 'var(--color-cyan)' : '#27272B',
         boxShadow: value ? '0 0 8px rgba(79,195,247,0.4)' : undefined,
       }}
     >
@@ -36,13 +40,13 @@ function Toggle({ value, onChange }) {
 }
 
 function Toast({ message, type = 'success', onClose }) {
-  const color = type === 'error' ? '#EF9A9A' : '#A5D6A7';
+  const color = type === 'error' ? 'var(--color-accent-pink)' : 'var(--color-accent-green)';
   return (
     <div
       className="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-white"
       style={{
         background: '#161619',
-        border: `1px solid ${color}40`,
+        border: `1px solid color-mix(in srgb, ${color} 25%, transparent)`,
         boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
       }}
     >
@@ -55,39 +59,21 @@ function Toast({ message, type = 'success', onClose }) {
   );
 }
 
-function PasswordInput({ placeholder, value, onChange }) {
-  const [show, setShow] = useState(false);
-  return (
-    <div className="relative">
-      <input
-        className="input pr-10"
-        type={show ? 'text' : 'password'}
-        placeholder={placeholder}
-        value={value}
-        onChange={onChange}
-      />
-      <button
-        type="button"
-        onClick={() => setShow((v) => !v)}
-        className="absolute right-3 top-1/2 -translate-y-1/2"
-        style={{ color: '#64748b' }}
-      >
-        {show ? <EyeOff size={14} /> : <Eye size={14} />}
-      </button>
-    </div>
-  );
-}
-
 export default function Settings() {
   const [activeSection, setActiveSection] = useState('profile');
   const [toast, setToast] = useState(null);
 
   // GitHub profile from session — read-only
   const [ghProfile, setGhProfile] = useState(null);
-  const [profileErrors] = useState({});
+
+  // Appearance state
+  const [selectedAccent, setSelectedAccent] = useState(() => localStorage.getItem('devflow_accent') || '#FFFFFF');
+  const [theme, setTheme] = useState(() => localStorage.getItem('devflow_theme') || 'dark');
+  const [reduceMotion, setReduceMotion] = useState(() => localStorage.getItem('devflow_reduce_motion') === 'true');
+  const [fontSize, setFontSize] = useState(() => localStorage.getItem('devflow_font_size') || 'medium');
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!session) return;
       const meta = session.user?.user_metadata || {};
       setGhProfile({
@@ -99,73 +85,55 @@ export default function Settings() {
         location: meta.location || '',
         provider: session.user?.app_metadata?.provider || 'github',
       });
+
+      // Load remote settings if available
+      try {
+        const res = await store.apiGet('http://localhost:5000/api/settings', () => ({}));
+        if (res && res.user_id) {
+          setSelectedAccent(res.accent || '#FFFFFF');
+          setTheme(res.theme || 'dark');
+          setReduceMotion(res.reduce_motion === true);
+          setFontSize(res.font_size || 'medium');
+        }
+      } catch (err) {
+        console.warn('Failed to load settings from DB:', err.message);
+      }
     });
   }, []);
-
-  // Appearance state
-  const [selectedAccent, setSelectedAccent] = useState('#4FC3F7');
-  const [theme, setTheme] = useState('dark');
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [fontSize, setFontSize] = useState('medium');
-
-  // Security state
-  const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' });
-  const [twoFactor, setTwoFactor] = useState(false);
-  const [sessionTimeout, setSessionTimeout] = useState('30');
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
   };
 
-  const validateProfile = () => {
-    const errs = {};
-    if (!profile.firstName.trim()) errs.firstName = 'First name is required';
-    if (!profile.email.trim()) errs.email = 'Email is required';
-    else if (!/\S+@\S+\.\S+/.test(profile.email)) errs.email = 'Invalid email address';
-    setProfileErrors(errs);
-    return Object.keys(errs).length === 0;
-  };
-
-  const validateSecurity = () => {
-    if (passwords.next || passwords.confirm || passwords.current) {
-      if (!passwords.current) { showToast('Enter your current password', 'error'); return false; }
-      if (passwords.next.length < 8) { showToast('New password must be at least 8 characters', 'error'); return false; }
-      if (passwords.next !== passwords.confirm) { showToast('Passwords do not match', 'error'); return false; }
-    }
-    return true;
-  };
-
-  const handleSave = () => {
+  const handleSave = async () => {
     if (activeSection === 'profile') {
-      if (!validateProfile()) { showToast('Please fix the errors above', 'error'); return; }
       showToast('Profile saved successfully!');
-    } else if (activeSection === 'security') {
-      if (!validateSecurity()) return;
-      setPasswords({ current: '', next: '', confirm: '' });
-      showToast('Security settings updated!');
     } else {
+      localStorage.setItem('devflow_theme', theme);
+      localStorage.setItem('devflow_accent', selectedAccent);
+      localStorage.setItem('devflow_font_size', fontSize);
+      localStorage.setItem('devflow_reduce_motion', String(reduceMotion));
+      
+      applyThemeSettings({ theme, accent: selectedAccent, fontSize, reduceMotion });
+
+      try {
+        await store.apiPost('http://localhost:5000/api/settings', {
+          theme,
+          accent: selectedAccent,
+          fontSize,
+          reduceMotion
+        });
+      } catch (err) {
+        console.warn('Failed to save settings to DB:', err.message);
+      }
+      
       showToast('Appearance settings saved!');
     }
   };
 
-  const passwordStrength = (pw) => {
-    if (!pw) return null;
-    let score = 0;
-    if (pw.length >= 8) score++;
-    if (/[A-Z]/.test(pw)) score++;
-    if (/[0-9]/.test(pw)) score++;
-    if (/[^A-Za-z0-9]/.test(pw)) score++;
-    if (score <= 1) return { label: 'Weak', color: '#EF9A9A', width: '25%' };
-    if (score === 2) return { label: 'Fair', color: '#FFAB40', width: '50%' };
-    if (score === 3) return { label: 'Good', color: '#4FC3F7', width: '75%' };
-    return { label: 'Strong', color: '#A5D6A7', width: '100%' };
-  };
-
-  const strength = passwordStrength(passwords.next);
-
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full bg-[#000000]">
       <TopBar
         title="Settings"
         subtitle="Manage your account and preferences"
@@ -194,7 +162,7 @@ export default function Settings() {
                 className="w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150"
                 style={
                   active
-                    ? { background: `${s.color}12`, color: s.color, border: `1px solid ${s.color}25` }
+                    ? { background: `color-mix(in srgb, ${s.color} 7%, transparent)`, color: s.color, border: `1px solid color-mix(in srgb, ${s.color} 15%, transparent)` }
                     : { color: '#94a3b8', border: '1px solid transparent' }
                 }
               >
@@ -225,7 +193,7 @@ export default function Settings() {
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.15)' }}
                 >
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
+                    style={{ background: 'linear-gradient(90deg, transparent, var(--color-cyan), transparent)' }} />
 
                   {/* Avatar + name banner */}
                   <div className="flex items-center gap-4 mb-6">
@@ -239,7 +207,7 @@ export default function Settings() {
                     ) : (
                       <div
                         className="w-16 h-16 rounded-2xl flex items-center justify-center text-xl font-bold flex-shrink-0"
-                        style={{ background: 'linear-gradient(135deg, #4FC3F7, #CE93D8)', color: '#0D0D0F' }}
+                        style={{ background: 'linear-gradient(135deg, var(--color-cyan), #CE93D8)', color: '#0D0D0F' }}
                       >
                         {ghProfile?.name?.[0]?.toUpperCase() || ghProfile?.username?.[0]?.toUpperCase() || '?'}
                       </div>
@@ -248,16 +216,11 @@ export default function Settings() {
                       <p className="text-sm font-semibold text-white">{ghProfile?.name || '—'}</p>
                       <p className="text-xs" style={{ color: '#64748b' }}>{ghProfile?.email || '—'}</p>
                       <div className="flex items-center gap-1.5 mt-1.5">
-                        <GitBranch size={11} style={{ color: '#4FC3F7' }} />
-                        <span className="text-[11px]" style={{ color: '#4FC3F7' }}>
+                        <GitBranch size={11} style={{ color: 'var(--color-cyan)' }} />
+                        <span className="text-[11px]" style={{ color: 'var(--color-cyan)' }}>
                           github.com/{ghProfile?.username || '—'}
                         </span>
                       </div>
-                    </div>
-                    <div className="ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full"
-                      style={{ background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.2)' }}>
-                      <Lock size={10} style={{ color: '#4FC3F7' }} />
-                      <span className="text-[10px] font-medium" style={{ color: '#4FC3F7' }}>GitHub Synced</span>
                     </div>
                   </div>
 
@@ -269,7 +232,6 @@ export default function Settings() {
                       { label: 'Email', value: ghProfile?.email },
                       { label: 'Bio', value: ghProfile?.bio },
                       { label: 'Location', value: ghProfile?.location },
-                      { label: 'Connected via', value: ghProfile?.provider ? ghProfile.provider.charAt(0).toUpperCase() + ghProfile.provider.slice(1) : undefined },
                     ].map(({ label, value }) => (
                       <div key={label}
                         className="flex items-start justify-between py-3 px-1"
@@ -283,13 +245,15 @@ export default function Settings() {
                     ))}
                   </div>
 
-                  <p className="text-[11px] mt-5" style={{ color: '#3f3f46' }}>
-                    To update this information, visit your{' '}
-                    <a href="https://github.com/settings/profile" target="_blank" rel="noreferrer"
-                      className="underline hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
-                      GitHub profile settings
-                    </a>.
-                  </p>
+                  <div className="mt-8 pt-6 border-t border-[#27272B] flex justify-end">
+                    <button
+                      onClick={() => supabase.auth.signOut()}
+                      className="btn-primary text-xs px-4 py-2"
+                      style={{ background: 'var(--color-accent-pink)', color: '#0D0D0F' }}
+                    >
+                      Sign Out
+                    </button>
+                  </div>
                 </div>
               </>
             )}
@@ -324,21 +288,21 @@ export default function Settings() {
                         <button
                           key={label}
                           onClick={() => setTheme(label.toLowerCase())}
-                          className="flex items-center gap-3 p-4 rounded-xl transition-all"
+                          className="flex items-center gap-3 p-4 rounded-xl transition-all animate-none"
                           style={
                             active
                               ? { background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.3)' }
                               : { background: 'rgba(255,255,255,0.02)', border: '1px solid #27272B' }
                           }
                         >
-                          <Icon size={16} style={{ color: active ? '#4FC3F7' : '#94a3b8' }} />
-                          <span className="text-sm font-medium" style={{ color: active ? '#4FC3F7' : '#94a3b8' }}>
+                          <Icon size={16} style={{ color: active ? 'var(--color-cyan)' : '#94a3b8' }} />
+                          <span className="text-sm font-medium" style={{ color: active ? 'var(--color-cyan)' : '#94a3b8' }}>
                             {label}
                           </span>
                           {active && (
                             <div
                               className="w-4 h-4 rounded-full flex items-center justify-center ml-auto"
-                              style={{ background: '#4FC3F7' }}
+                              style={{ background: 'var(--color-cyan)' }}
                             >
                               <Check size={10} color="#0D0D0F" strokeWidth={3} />
                             </div>
@@ -365,7 +329,7 @@ export default function Settings() {
                           background: c.value,
                           boxShadow:
                             selectedAccent === c.value
-                              ? `0 0 0 2px #0D0D0F, 0 0 0 4px ${c.value}`
+                              ? `0 0 0 2px var(--color-bg), 0 0 0 4px ${c.value.includes('gradient') ? '#CE93D8' : c.value}`
                               : undefined,
                         }}
                         title={c.name}
@@ -378,7 +342,7 @@ export default function Settings() {
                     ))}
                   </div>
                   <p className="text-xs mt-3" style={{ color: '#64748b' }}>
-                    Selected: <span style={{ color: selectedAccent }}>{accentColors.find((c) => c.value === selectedAccent)?.name}</span>
+                    Selected: <span style={{ color: selectedAccent.includes('gradient') ? '#CE93D8' : selectedAccent }}>{accentColors.find((c) => c.value === selectedAccent)?.name}</span>
                   </p>
                 </div>
 
@@ -393,7 +357,7 @@ export default function Settings() {
                         className="flex flex-col items-center gap-2 p-3 rounded-xl transition-all capitalize"
                         style={
                           fontSize === size
-                            ? { background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.3)', color: '#4FC3F7' }
+                            ? { background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.3)', color: 'var(--color-cyan)' }
                             : { background: 'rgba(255,255,255,0.02)', border: '1px solid #27272B', color: '#94a3b8' }
                         }
                       >
@@ -402,144 +366,6 @@ export default function Settings() {
                       </button>
                     ))}
                   </div>
-                </div>
-
-                {/* Reduce motion */}
-                <div className="card" style={{ boxShadow: '0 0 0 1px #27272B' }}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-white">Reduce motion</p>
-                      <p className="text-xs mt-0.5" style={{ color: '#64748b' }}>
-                        Minimize animations and transitions
-                      </p>
-                    </div>
-                    <Toggle value={reduceMotion} onChange={setReduceMotion} />
-                  </div>
-                </div>
-              </>
-            )}
-
-            {/* ── SECURITY ── */}
-            {activeSection === 'security' && (
-              <>
-                <div>
-                  <h2 className="text-base font-semibold text-white mb-1">Security</h2>
-                  <p className="text-sm" style={{ color: '#64748b' }}>
-                    Protect your account
-                  </p>
-                </div>
-
-                {/* Change password */}
-                <div
-                  className="card"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(239,154,154,0.15)' }}
-                >
-                  <div
-                    className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, #EF9A9A, transparent)' }}
-                  />
-                  <h3 className="text-sm font-semibold text-white mb-4">Change Password</h3>
-                  <div className="space-y-4">
-                    <div>
-                      <label className="label">Current password</label>
-                      <PasswordInput
-                        placeholder="Enter current password"
-                        value={passwords.current}
-                        onChange={(e) => setPasswords((p) => ({ ...p, current: e.target.value }))}
-                      />
-                    </div>
-                    <div>
-                      <label className="label">New password</label>
-                      <PasswordInput
-                        placeholder="At least 8 characters"
-                        value={passwords.next}
-                        onChange={(e) => setPasswords((p) => ({ ...p, next: e.target.value }))}
-                      />
-                      {strength && (
-                        <div className="mt-2 space-y-1">
-                          <div className="h-1 rounded-full overflow-hidden" style={{ background: '#27272B' }}>
-                            <div
-                              className="h-full rounded-full transition-all duration-300"
-                              style={{ width: strength.width, background: strength.color }}
-                            />
-                          </div>
-                          <p className="text-[11px]" style={{ color: strength.color }}>
-                            {strength.label} password
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <label className="label">Confirm new password</label>
-                      <PasswordInput
-                        placeholder="Re-enter new password"
-                        value={passwords.confirm}
-                        onChange={(e) => setPasswords((p) => ({ ...p, confirm: e.target.value }))}
-                      />
-                      {passwords.confirm && passwords.next && passwords.confirm !== passwords.next && (
-                        <p className="text-[11px] mt-1" style={{ color: '#EF9A9A' }}>
-                          Passwords do not match
-                        </p>
-                      )}
-                      {passwords.confirm && passwords.next && passwords.confirm === passwords.next && (
-                        <p className="text-[11px] mt-1" style={{ color: '#A5D6A7' }}>
-                          ✓ Passwords match
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2FA */}
-                <div className="card" style={{ boxShadow: '0 0 0 1px #27272B' }}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-white">Two-factor authentication</p>
-                      <p className="text-xs mt-0.5" style={{ color: '#64748b' }}>
-                        Add an extra layer of security with an authenticator app
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {twoFactor && (
-                        <span
-                          className="text-[10px] px-2 py-0.5 rounded-full font-medium"
-                          style={{ background: 'rgba(165,214,167,0.1)', color: '#A5D6A7', border: '1px solid rgba(165,214,167,0.2)' }}
-                        >
-                          Enabled
-                        </span>
-                      )}
-                      <Toggle value={twoFactor} onChange={setTwoFactor} />
-                    </div>
-                  </div>
-                  {twoFactor && (
-                    <div
-                      className="mt-4 p-3 rounded-lg text-xs"
-                      style={{ background: 'rgba(165,214,167,0.06)', border: '1px solid rgba(165,214,167,0.15)', color: '#94a3b8' }}
-                    >
-                      ✓ Two-factor authentication is active. Use your authenticator app to generate codes when signing in.
-                    </div>
-                  )}
-                </div>
-
-                {/* Session timeout */}
-                <div className="card" style={{ boxShadow: '0 0 0 1px #27272B' }}>
-                  <h3 className="text-sm font-semibold text-white mb-4">Session Timeout</h3>
-                  <label className="label">Auto-logout after</label>
-                  <select
-                    className="input select"
-                    value={sessionTimeout}
-                    onChange={(e) => setSessionTimeout(e.target.value)}
-                  >
-                    <option value="15">15 minutes</option>
-                    <option value="30">30 minutes</option>
-                    <option value="60">1 hour</option>
-                    <option value="240">4 hours</option>
-                    <option value="never">Never</option>
-                  </select>
-                  <p className="text-xs mt-2" style={{ color: '#475569' }}>
-                    You will be automatically logged out after{' '}
-                    {sessionTimeout === 'never' ? 'no' : sessionTimeout} minutes of inactivity.
-                  </p>
                 </div>
               </>
             )}

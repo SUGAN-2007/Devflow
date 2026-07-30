@@ -2,7 +2,7 @@ export default function TopBar({ title, subtitle, actions }) {
   return (
     <div
       className="flex items-center justify-between px-8 py-4"
-      style={{ borderBottom: '1px solid #27272B', background: 'rgba(22,22,25,0.8)', backdropFilter: 'blur(12px)' }}
+      style={{ borderBottom: '1px solid #1e1e22', background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(12px)' }}
     >
       <div>
         <h1 className="text-xl font-semibold text-white">{title}</h1>

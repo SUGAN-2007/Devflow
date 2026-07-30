@@ -60,10 +60,10 @@ export default function AuthCallback() {
   }, [navigate]);
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#0D0D0F] text-[#e2e8f0]">
+    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-[#000000] text-[#e2e8f0]">
       <div className="relative flex items-center justify-center mb-6">
         <div className="absolute w-20 h-20 rounded-full bg-[#4FC3F7]/20 blur-xl animate-pulse" />
-        <div className="w-12 h-12 rounded-xl flex items-center justify-center border border-[#4FC3F7]/30 bg-[#161619] z-10">
+        <div className="w-12 h-12 rounded-xl flex items-center justify-center border border-[#4FC3F7]/30 bg-[#000000] z-10">
           <Sparkles className="text-[#4FC3F7] animate-spin" style={{ animationDuration: '4s' }} size={22} />
         </div>
       </div>

@@ -28,13 +28,13 @@ export default function Login() {
   };
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center bg-[#0D0D0F] overflow-hidden text-[#e2e8f0]">
+    <div className="relative min-h-screen w-full flex items-center justify-center bg-[#000000] overflow-hidden text-[#e2e8f0]">
       {/* Dynamic Background Glows */}
       <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] rounded-full bg-[#4FC3F7] opacity-[0.06] blur-[120px] pointer-events-none animate-pulse" style={{ animationDuration: '8s' }} />
       <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] rounded-full bg-[#CE93D8] opacity-[0.06] blur-[120px] pointer-events-none animate-pulse" style={{ animationDuration: '12s' }} />
 
       {/* Main glass card */}
-      <div className="relative z-10 w-full max-w-[420px] mx-4 p-8 rounded-2xl bg-[#161619]/70 backdrop-blur-xl border border-white/[0.06] shadow-[0_24px_64px_rgba(0,0,0,0.6)] flex flex-col items-center">
+      <div className="relative z-10 w-full max-w-[420px] mx-4 p-8 rounded-2xl bg-[#000000]/70 backdrop-blur-xl border border-white/[0.06] shadow-[0_24px_64px_rgba(0,0,0,0.6)] flex flex-col items-center">
         {/* Top brand header */}
         <div className="flex items-center gap-3 mb-8">
           <div

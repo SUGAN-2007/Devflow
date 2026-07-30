@@ -1,7 +1,9 @@
 import express from 'express';
+import fs from 'fs';
 const router = express.Router();
 
 // Helper to make authenticated GitHub requests
+// token is always req.providerToken, injected by requireToken middleware in server.js
 async function githubFetch(url, token) {
   const res = await fetch(url, {
     headers: {
@@ -19,11 +21,7 @@ async function githubFetch(url, token) {
 
 // 1. Get authenticated user profile details
 router.get('/profile', async (req, res) => {
-  const token = req.headers['x-provider-token'];
-  if (!token) {
-    return res.status(400).json({ error: 'GitHub provider token (x-provider-token) is required.' });
-  }
-
+  const token = req.providerToken;
   try {
     const profile = await githubFetch('https://api.github.com/user', token);
     res.json({
@@ -44,11 +42,7 @@ router.get('/profile', async (req, res) => {
 
 // 2. Get list of user repositories
 router.get('/repos', async (req, res) => {
-  const token = req.headers['x-provider-token'];
-  if (!token) {
-    return res.status(400).json({ error: 'GitHub provider token (x-provider-token) is required.' });
-  }
-
+  const token = req.providerToken;
   try {
     const repos = await githubFetch('https://api.github.com/user/repos?sort=updated&per_page=50', token);
     const formatted = repos.map(repo => ({
@@ -71,12 +65,9 @@ router.get('/repos', async (req, res) => {
 
 // 3. Get commit history for a specific repository
 router.get('/commits', async (req, res) => {
-  const token = req.headers['x-provider-token'];
+  const token = req.providerToken;
   const repoFullName = req.query.repo; // e.g. "owner/repo"
-  
-  if (!token) {
-    return res.status(400).json({ error: 'GitHub provider token (x-provider-token) is required.' });
-  }
+
   if (!repoFullName) {
     return res.status(400).json({ error: 'Query parameter "repo" is required.' });
   }
@@ -101,25 +92,64 @@ router.get('/commits', async (req, res) => {
 
 // 4. Get comprehensive dashboard stats & activity feed
 router.get('/dashboard', async (req, res) => {
-  const token = req.headers['x-provider-token'];
-  if (!token) {
-    return res.status(400).json({ error: 'GitHub provider token (x-provider-token) is required.' });
-  }
-
+  const token = req.providerToken;
   try {
     // A. Fetch profile to get username
     const profile = await githubFetch('https://api.github.com/user', token);
     const username = profile.login;
 
-    // B. Fetch repos & events in parallel
-    const [repos, events] = await Promise.all([
+    // B. Fetch repos & user events in parallel
+    const [repos, userEvents] = await Promise.all([
       githubFetch('https://api.github.com/user/repos?sort=updated&per_page=30', token),
       githubFetch(`https://api.github.com/users/${username}/events?per_page=30`, token)
     ]);
 
+    // Fetch repository events for the top 3 most recently updated repositories
+    const repoEventsPromises = repos.slice(0, 3).map(repo =>
+      githubFetch(`https://api.github.com/repos/${repo.full_name}/events?per_page=30`, token)
+        .catch(err => {
+          console.error(`Error fetching events for repo ${repo.full_name}:`, err.message);
+          return [];
+        })
+    );
+
+    const repoEventsLists = await Promise.all(repoEventsPromises);
+
+    // Combine user events and repository events, removing duplicates by ID
+    const allEvents = [...userEvents, ...repoEventsLists.flat()];
+    const uniqueEventsMap = new Map();
+    allEvents.forEach(e => {
+      if (e && e.id) {
+        uniqueEventsMap.set(e.id, e);
+      }
+    });
+
+    const events = Array.from(uniqueEventsMap.values())
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
     // C. Calculate dashboard metrics
     let commitsToday = 0;
     const todayStr = new Date().toISOString().split('T')[0];
+
+    try {
+      const debugData = {
+        timestamp: new Date().toISOString(),
+        username,
+        reposCount: repos.length,
+        userEventsCount: userEvents.length,
+        repoEventsListsLengths: repoEventsLists.map(l => l.length),
+        totalEventsCombined: allEvents.length,
+        uniqueEventsCount: events.length,
+        first5Events: events.slice(0, 5).map(e => ({
+          id: e.id, type: e.type, repo: e.repo?.name,
+          actor: e.actor?.login, created_at: e.created_at
+        })),
+        todayStr
+      };
+      fs.writeFileSync('d:/my/project/Devflow/server/debug_log.txt', JSON.stringify(debugData, null, 2));
+    } catch (fsErr) {
+      console.error('Failed to write debug log:', fsErr.message);
+    }
 
     // Filter commits pushed today
     events.forEach(event => {
@@ -128,9 +158,8 @@ router.get('/dashboard', async (req, res) => {
       }
     });
 
-    // Count open PRs from repos
+    // Count open PRs from events
     let openPRs = 0;
-    // We can list recent pull requests or events
     events.forEach(event => {
       if (event.type === 'PullRequestEvent' && event.payload.action === 'opened') {
         openPRs++;
@@ -142,10 +171,9 @@ router.get('/dashboard', async (req, res) => {
       .filter(event => ['PushEvent', 'WatchEvent', 'IssuesEvent', 'PullRequestEvent'].includes(event.type))
       .map(event => {
         let text = '';
-        let repo = event.repo.name;
+        const repo = event.repo.name;
         let time = 'Recent';
 
-        // simple time formatting
         const diffMs = new Date() - new Date(event.created_at);
         const diffMins = Math.floor(diffMs / 60000);
         if (diffMins < 60) time = `${diffMins}m ago`;
@@ -166,12 +194,7 @@ router.get('/dashboard', async (req, res) => {
           text = `${event.payload.action === 'opened' ? 'Opened' : 'Merged'} PR #${event.payload.number} on`;
         }
 
-        return {
-          type: event.type,
-          text,
-          repo,
-          time
-        };
+        return { type: event.type, text, repo, time };
       })
       .slice(0, 8);
 
@@ -198,23 +221,41 @@ router.get('/dashboard', async (req, res) => {
 
 // 5. Get commit heatmap data — daily commit counts for the last 16 weeks
 router.get('/heatmap', async (req, res) => {
-  const token = req.headers['x-provider-token'];
-  if (!token) {
-    return res.status(400).json({ error: 'GitHub provider token (x-provider-token) is required.' });
-  }
-
+  const token = req.providerToken;
   try {
     const profile = await githubFetch('https://api.github.com/user', token);
     const username = profile.login;
 
-    // Fetch up to 300 events (GitHub max is 10 pages × 30)
-    const pages = await Promise.allSettled([
-      githubFetch(`https://api.github.com/users/${username}/events?per_page=100&page=1`, token),
-      githubFetch(`https://api.github.com/users/${username}/events?per_page=100&page=2`, token),
-      githubFetch(`https://api.github.com/users/${username}/events?per_page=100&page=3`, token),
+    const [repos, pages] = await Promise.all([
+      githubFetch('https://api.github.com/user/repos?sort=updated&per_page=30', token).catch(() => []),
+      Promise.allSettled([
+        githubFetch(`https://api.github.com/users/${username}/events?per_page=100&page=1`, token),
+        githubFetch(`https://api.github.com/users/${username}/events?per_page=100&page=2`, token),
+        githubFetch(`https://api.github.com/users/${username}/events?per_page=100&page=3`, token),
+      ])
     ]);
 
-    const events = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : []));
+    const userEvents = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : []));
+
+    const repoEventsPromises = repos.slice(0, 3).map(repo =>
+      githubFetch(`https://api.github.com/repos/${repo.full_name}/events?per_page=100`, token)
+        .catch(err => {
+          console.error(`Error fetching events for repo ${repo.full_name}:`, err.message);
+          return [];
+        })
+    );
+
+    const repoEventsLists = await Promise.all(repoEventsPromises);
+
+    const allEvents = [...userEvents, ...repoEventsLists.flat()];
+    const uniqueEventsMap = new Map();
+    allEvents.forEach(e => {
+      if (e && e.id) {
+        uniqueEventsMap.set(e.id, e);
+      }
+    });
+
+    const events = Array.from(uniqueEventsMap.values());
 
     // Build a map: 'YYYY-MM-DD' → commit count
     const commitMap = {};
@@ -229,11 +270,11 @@ router.get('/heatmap', async (req, res) => {
     // Build 16-week grid (112 days), starting from today going back
     const grid = [];
     const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const utcToday = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
 
     for (let i = 111; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
+      const d = new Date(utcToday);
+      d.setUTCDate(utcToday.getUTCDate() - i);
       const key = d.toISOString().split('T')[0];
       grid.push({ date: key, count: commitMap[key] || 0 });
     }
@@ -246,4 +287,3 @@ router.get('/heatmap', async (req, res) => {
 });
 
 export default router;
-

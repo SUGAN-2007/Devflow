@@ -9,17 +9,19 @@ import {
   Zap,
   LogOut,
   ChevronRight,
+  Calendar,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { supabase } from '../supabase';
 
 const navItems = [
-  { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, color: '#4FC3F7' },
-  { path: '/github', label: 'GitHub Analytics', icon: GitBranch, color: '#CE93D8' },
-  { path: '/notes', label: 'Notes', icon: FileText, color: '#FFAB40' },
-  { path: '/tasks', label: 'Tasks', icon: CheckSquare, color: '#A5D6A7' },
-  { path: '/habits', label: 'Habit Tracker', icon: Heart, color: '#EF9A9A' },
-  { path: '/ai-summary', label: 'AI Summary', icon: Sparkles, color: '#4FC3F7' },
+  { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, color: 'var(--color-accent-cyan)' },
+  { path: '/github', label: 'GitHub Analytics', icon: GitBranch, color: 'var(--color-accent-purple)' },
+  { path: '/notes', label: 'Notes', icon: FileText, color: 'var(--color-accent-orange)' },
+  { path: '/tasks', label: 'Tasks', icon: CheckSquare, color: 'var(--color-accent-green)' },
+  { path: '/habits', label: 'Habit Tracker', icon: Heart, color: 'var(--color-accent-pink)' },
+  { path: '/calendar', label: 'Calendar', icon: Calendar, color: 'var(--color-accent-cyan)' },
+  { path: '/ai-summary', label: 'AI Summary', icon: Sparkles, color: 'var(--color-accent-cyan)' },
   { path: '/settings', label: 'Settings', icon: Settings, color: '#94a3b8' },
 ];
 
@@ -27,13 +29,13 @@ export default function Sidebar() {
   return (
     <aside
       className="fixed left-0 top-0 h-screen flex flex-col z-20"
-      style={{ width: 236, background: '#161619', borderRight: '1px solid #27272B' }}
+      style={{ width: 236, background: '#000000', borderRight: '1px solid #27272B' }}
     >
       {/* Logo */}
       <div className="px-5 pt-6 pb-4 flex items-center gap-2.5">
         <div
           className="w-8 h-8 rounded-lg flex items-center justify-center"
-          style={{ background: 'linear-gradient(135deg, #4FC3F7, #29B6F6)', boxShadow: '0 0 14px rgba(79,195,247,0.4)' }}
+          style={{ background: 'var(--background-image-cyan-gradient)', boxShadow: '0 0 14px var(--shadow-glow-color, rgba(79,195,247,0.4))' }}
         >
           <Zap size={16} className="text-black" />
         </div>
@@ -64,8 +66,8 @@ export default function Sidebar() {
               style={({ isActive }) =>
                 isActive
                   ? {
-                      background: `${item.color}18`,
-                      border: `1px solid ${item.color}30`,
+                      background: `color-mix(in srgb, ${item.color} 9%, transparent)`,
+                      border: `1px solid color-mix(in srgb, ${item.color} 19%, transparent)`,
                       color: item.color,
                     }
                   : { color: '#94a3b8', border: '1px solid transparent' }

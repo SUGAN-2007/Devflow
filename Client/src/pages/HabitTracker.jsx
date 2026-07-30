@@ -1,419 +1,886 @@
-import { useState, useEffect, useRef } from 'react';
-import { Flame, Check, Plus, X, Trash2, Trophy, Target, Calendar, TrendingUp } from 'lucide-react';
-import TopBar from '../components/TopBar';
+import { useState, useEffect, useRef } from "react";
 import { store } from '../store';
+import { supabase } from '../supabase';
+import TopBar from '../components/TopBar';
+import {
+  Moon,
+  Droplets,
+  Footprints,
+  Dumbbell,
+  BookOpen,
+  PenTool,
+  Laptop,
+  Activity,
+  Apple,
+  Pill,
+  Ban,
+  Star,
+  Zap,
+  Calendar,
+  CalendarDays,
+  BarChart3,
+  Brain,
+  Flame,
+  ClipboardList
+} from "lucide-react";
 
-const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const HABIT_COLORS = ['#4FC3F7', '#A5D6A7', '#FFAB40', '#CE93D8', '#EF9A9A'];
+const emojiIconMap = {
+  "😴": Moon,
+  "💤": Moon,
+  "💧": Droplets,
+  "🚶": Footprints,
+  "💪": Dumbbell,
+  "📖": BookOpen,
+  "✍️": PenTool,
+  "💻": Laptop,
+  "🧘": Brain,
+  "🏃": Flame,
+  "🍏": Apple,
+  "💊": Pill,
+  "🚭": Ban,
+  "⭐": Star,
+};
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function completionRatio(habit, weekIdx) {
-  return weekDays.filter((_, d) => habit.completions[weekIdx * 7 + d]).length / 7;
+function HabitIcon({ emoji, size = 14, style = {} }) {
+  const Icon = emojiIconMap[emoji];
+  if (Icon) {
+    return <Icon size={size} style={{ display: "inline-block", verticalAlign: "middle", ...style }} />;
+  }
+  return <span style={{ fontSize: size, ...style }}>{emoji}</span>;
 }
 
-function todayFlatIdx() {
-  const d = new Date().getDay();
-  return 3 * 7 + (d === 0 ? 6 : d - 1);
+// ── THEME TOKENS ──────────────────────────────────────────────────────────────
+const T = {
+  bg: "#000000", sf: "#000000", cd: "#09090b", cd2: "#0f0f11",
+  br: "#1e1e22", bs: "#09090b", tx: "#E8E8EB", su: "#888892",
+  dm: "#3F3F46",
+  cy: "var(--color-accent-cyan)",
+  pu: "var(--color-accent-purple)",
+  gn: "var(--color-accent-green)",
+  or: "var(--color-accent-orange)",
+  pk: "var(--color-accent-pink)",
+  yw: "var(--color-accent-cyan)",
+  tl: "var(--color-accent-purple)",
+  rd: "var(--color-accent-pink)",
+};
+
+const HABIT_COLORS = [T.cy, T.gn, T.or, T.pu, T.pk, T.yw, T.tl, "#F9A8D4", "#6EE7B7", "#FCA5A5"];
+const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const FULL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+
+
+const DEFAULT_HABITS = [
+  { id: "h1", name: "Sleep 7 hrs", emoji: "😴", color: T.cy, target: "7h | 7" },
+  { id: "h2", name: "3L Water", emoji: "💧", color: T.gn, target: "3L | 7" },
+  { id: "h3", name: "10,000 Steps", emoji: "🚶", color: T.or, target: "10k | 7" },
+  { id: "h4", name: "Workout 30 mins", emoji: "💪", color: T.pu, target: "30m | 4" },
+];
+
+// ── HELPERS ───────────────────────────────────────────────────────────────────
+function getDateKey(date) { return date.toISOString().split("T")[0]; }
+function getTodayKey() { return getDateKey(new Date()); }
+function getDowIdx(date) { const d = date.getDay(); return d === 0 ? 6 : d - 1; }
+function addDays(date, n) { const d = new Date(date); d.setDate(d.getDate() + n); return d; }
+
+function getWeekDates(anchor = new Date()) {
+  const dow = getDowIdx(anchor);
+  const mon = addDays(anchor, -dow);
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
 }
 
-// ─── Hero Stats ───────────────────────────────────────────────────────────────
-function HeroStats({ habits }) {
-  const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
-  const doneToday = habits.filter(h => h.completions[3 * 7 + todayIdx]).length;
-  const maxStreak = Math.max(0, ...habits.map(h => h.streak));
-  const totalCompletions = habits.reduce((s, h) => s + h.streak, 0);
+function getMonthDates(year, month) {
+  const days = new Date(year, month + 1, 0).getDate();
+  return Array.from({ length: days }, (_, i) => new Date(year, month, i + 1));
+}
 
-  const stats = [
-    { label: 'Done Today', value: `${doneToday}/${habits.length}`, color: '#4FC3F7', icon: Check },
-    { label: 'Active Habits', value: habits.length, color: '#A5D6A7', icon: Target },
-    { label: 'Max Streak', value: maxStreak, color: '#FFAB40', icon: Flame },
-    { label: 'Total Completions', value: totalCompletions, color: '#CE93D8', icon: Trophy },
+function calcStreak(logs, habits) {
+  let streak = 0;
+  const today = new Date(); today.setHours(0,0,0,0);
+  for (let i = 0; i < 365; i++) {
+    const d = addDays(today, -i);
+    const key = getDateKey(d);
+    const dayLog = logs[key] || {};
+    const allDone = habits.length > 0 && habits.every(h => dayLog[h.id]);
+    if (allDone) streak++;
+    else if (i > 0) break;
+  }
+  return streak;
+}
+
+function calcDayProgress(logs, habits, key) {
+  if (!habits.length) return 0;
+  const dayLog = logs[key] || {};
+  return Math.round(habits.filter(h => dayLog[h.id]).length / habits.length * 100);
+}
+
+function calcDayScore(logs, habits, key) {
+  if (!habits.length) return { done: 0, total: 0, pct: 0 };
+  const dayLog = logs[key] || {};
+  const done = habits.filter(h => dayLog[h.id]).length;
+  return { done, total: habits.length, pct: Math.round(done / habits.length * 100) };
+}
+
+// ── SUB COMPONENTS ────────────────────────────────────────────────────────────
+function ProgressBar({ pct, color = T.cy, height = 4 }) {
+  return (
+    <div style={{ height, background: T.br, borderRadius: 99, overflow: "hidden", flex: 1 }}>
+      <div style={{
+        height: "100%", width: `${pct}%`, borderRadius: 99,
+        background: pct === 100 ? `linear-gradient(90deg, ${color}, color-mix(in srgb, ${color} 80%, transparent))` : color,
+        transition: "width .4s ease",
+        boxShadow: pct > 0 ? `0 0 6px color-mix(in srgb, ${color} 38%, transparent)` : "none",
+      }} />
+    </div>
+  );
+}
+
+function CheckCell({ done, color, onClick, isToday }) {
+  const Tag = onClick ? 'button' : 'div';
+  return (
+    <Tag onClick={onClick} style={{
+      width: 22, height: 22, borderRadius: 5, flexShrink: 0,
+      border: `1.5px solid ${done ? color : isToday ? `color-mix(in srgb, ${color} 38%, transparent)` : T.br}`,
+      background: done ? `color-mix(in srgb, ${color} 13%, transparent)` : "transparent",
+      cursor: onClick ? "pointer" : "default",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      transition: "all .15s ease",
+    }}>
+      {done && <span style={{ color, fontSize: 12, lineHeight: 1, fontWeight: 700 }}>✓</span>}
+    </Tag>
+  );
+}
+
+function Badge({ children, color }) {
+  return (
+    <span style={{
+      padding: "2px 8px", borderRadius: 99, fontSize: 10, fontWeight: 600,
+      background: `${color}18`, color, border: `1px solid ${color}30`,
+    }}>{children}</span>
+  );
+}
+
+function SectionHeader({ icon, title, children }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: 14 }}>{icon}</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: T.tx }}>{title}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Card({ children, style = {}, accent }) {
+  return (
+    <div style={{
+      background: T.sf, border: `1px solid ${T.br}`, borderRadius: 14,
+      padding: 20, position: "relative", overflow: "hidden",
+      boxShadow: accent ? `inset 0 1px 0 0 ${accent}25` : undefined,
+      ...style,
+    }}>
+      {accent && <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />}
+      {children}
+    </div>
+  );
+}
+
+// ── WEEK OVERVIEW ─────────────────────────────────────────────────────────────
+function WeekOverview({ habits, logs, toggleLog, anchor, setAnchor }) {
+  const [subTab, setSubTab] = useState("log");
+  const weekDates = getWeekDates(anchor);
+  const todayKey = getTodayKey();
+
+  return (
+    <Card accent={T.cy}>
+      <SectionHeader icon={<Calendar size={14} />} title="Week Overview">
+        <div style={{ display: "flex", gap: 6 }}>
+          {["log", "chart"].map(t => (
+            <button key={t} onClick={() => setSubTab(t)} style={{
+              padding: "4px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer",
+              background: subTab === t ? T.cy : T.cd, color: subTab === t ? T.bg : T.su, transition: "all .15s",
+            }}>{t === "log" ? "Log Habits" : "Weekly Progress Chart"}</button>
+          ))}
+          <div style={{ display: "flex", gap: 4 }}>
+            <button onClick={() => setAnchor(a => addDays(a, -7))} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>‹</button>
+            <button onClick={() => setAnchor(new Date())} style={{ padding: "0 8px", height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 10 }}>Week {Math.ceil(anchor.getDate() / 7)}</button>
+            <button onClick={() => setAnchor(a => addDays(a, 7))} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>›</button>
+          </div>
+        </div>
+      </SectionHeader>
+
+      {subTab === "log" ? (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+            <thead>
+              <tr style={{ borderBottom: `1px solid ${T.bs}` }}>
+                <th style={{ textAlign: "left", padding: "6px 12px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 100 }}>DATE</th>
+                <th style={{ textAlign: "left", padding: "6px 12px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 140 }}>PROGRESS BAR</th>
+                {habits.map(h => {
+                  const parts = (h.target || "").split(" | ");
+                  const tVal = parts[0]?.trim();
+                  const fVal = parts[1]?.trim() || "7";
+                  const freqLabel = fVal === "7" ? "Daily" : `${fVal}d/wk`;
+                  const hoverText = `${h.name}${tVal ? ` (Target: ${tVal})` : ""} - ${freqLabel}`;
+                  return (
+                    <th key={h.id} style={{ textAlign: "center", padding: "4px 3px", width: 28 }} title={hoverText}>
+                      <HabitIcon emoji={h.emoji} size={14} style={{ color: h.color }} />
+                    </th>
+                  );
+                })}
+                <th style={{ textAlign: "left", padding: "6px 12px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 100 }}>DAILY STATUS</th>
+                <th style={{ textAlign: "left", padding: "6px 8px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 80 }}>NOTES</th>
+              </tr>
+            </thead>
+            <tbody>
+              {weekDates.map((date, di) => {
+                const key = getDateKey(date);
+                const isToday = key === todayKey;
+                const { done, total, pct } = calcDayScore(logs, habits, key);
+                const dayLog = logs[key] || {};
+                return (
+                  <tr key={key} style={{
+                    borderBottom: `1px solid ${T.bs}`,
+                    background: isToday ? `${T.cy}06` : "transparent",
+                    transition: "background .1s",
+                  }}>
+                    <td style={{ padding: "8px 12px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        {isToday && <span style={{ width: 6, height: 6, borderRadius: 99, background: T.cy, flexShrink: 0 }} />}
+                        <span style={{ fontSize: 12, color: isToday ? T.cy : T.tx, fontWeight: isToday ? 600 : 400 }}>
+                          {date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                        </span>
+                      </div>
+                    </td>
+                    <td style={{ padding: "8px 12px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <ProgressBar pct={pct} color={pct === 100 ? T.gn : T.cy} height={5} />
+                        <span style={{ fontSize: 10, color: pct === 100 ? T.gn : T.su, fontWeight: 600, minWidth: 28 }}>{pct}%</span>
+                      </div>
+                    </td>
+                    {habits.map(h => {
+                      const parts = (h.target || "").split(" | ");
+                      const tVal = parts[0]?.trim();
+                      const fVal = parts[1]?.trim() || "7";
+                      const freqLabel = fVal === "7" ? "Daily" : `${fVal}d/wk`;
+                      const hoverText = `${h.name}${tVal ? ` (Target: ${tVal})` : ""} - ${freqLabel}`;
+                      return (
+                        <td key={h.id} style={{ textAlign: "center", padding: "8px 3px" }} title={hoverText}>
+                          <CheckCell done={!!dayLog[h.id]} color={h.color} isToday={isToday}
+                            onClick={() => toggleLog(key, h.id)} />
+                        </td>
+                      );
+                    })}
+                    <td style={{ padding: "8px 12px" }}>
+                      {pct === 100
+                        ? <Badge color={T.gn}>✦ Perfect day!</Badge>
+                        : done > 0
+                        ? <Badge color={T.cy}>{done}/{total} done</Badge>
+                        : <span style={{ fontSize: 10, color: T.dm }}>✎ Start logging</span>
+                      }
+                    </td>
+                    <td style={{ padding: "8px 8px" }}>
+                      <span style={{ fontSize: 10, color: T.dm }}>—</span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {/* Average row */}
+              <tr style={{ borderTop: `1px solid ${T.br}`, background: T.cd }}>
+                <td style={{ padding: "8px 12px" }}>
+                  <span style={{ fontSize: 10, color: T.dm, fontWeight: 600, letterSpacing: "0.05em" }}>AVERAGE</span>
+                </td>
+                <td />
+                {habits.map(h => {
+                  const avg = Math.round(weekDates.filter(d => (logs[getDateKey(d)] || {})[h.id]).length / 7 * 100);
+                  return (
+                    <td key={h.id} style={{ textAlign: "center", padding: "8px 3px" }}>
+                      <span style={{ fontSize: 10, color: avg > 60 ? h.color : T.dm, fontWeight: 600 }}>{avg}%</span>
+                    </td>
+                  );
+                })}
+                <td /><td />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        // Weekly progress chart
+        <div style={{ padding: "8px 0" }}>
+          {weekDates.map(date => {
+            const key = getDateKey(date);
+            const isToday = key === todayKey;
+            const pct = calcDayProgress(logs, habits, key);
+            return (
+              <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+                <span style={{ fontSize: 11, color: isToday ? T.cy : T.su, width: 28, textAlign: "right", fontWeight: isToday ? 700 : 400 }}>
+                  {WEEK_DAYS[getDowIdx(date)]}
+                </span>
+                <span style={{ fontSize: 10, color: isToday ? T.cy : T.dm, width: 80 }}>
+                  {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                </span>
+                <ProgressBar pct={pct} color={isToday ? T.cy : pct === 100 ? T.gn : T.pu} height={8} />
+                <span style={{ fontSize: 11, color: pct === 100 ? T.gn : T.su, width: 32, textAlign: "right", fontWeight: 600 }}>{pct}%</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ── HABIT LIST ────────────────────────────────────────────────────────────────
+function HabitList({ habits, onAdd, onDelete }) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [emoji, setEmoji] = useState("😴");
+  const [targetVal, setTargetVal] = useState("");
+  const [frequency, setFrequency] = useState("7");
+  const inputRef = useRef(null);
+
+  const EMOJI_OPTIONS = ["😴", "💧", "🚶", "💪", "📖", "✍️", "💻", "🧘", "🏃", "🍏", "💊", "🚭", "⭐"];
+
+  const assignedColor = HABIT_COLORS[habits.length % HABIT_COLORS.length] || T.cy;
+
+  const submit = () => {
+    if (!name.trim()) return;
+    const combinedTarget = targetVal.trim() ? `${targetVal.trim()} | ${frequency}` : `| ${frequency}`;
+    onAdd({
+      id: `h${Date.now()}`,
+      name: name.trim(),
+      emoji,
+      color: assignedColor,
+      target: combinedTarget
+    });
+    setName("");
+    setEmoji("😴");
+    setTargetVal("");
+    setFrequency("7");
+    setAdding(false);
+  };
+
+  return (
+    <Card accent={T.pu} style={{ marginBottom: 20 }}>
+      <SectionHeader icon={<ClipboardList size={14} />} title="Habit List">
+        <button onClick={() => { setAdding(true); setTimeout(() => inputRef.current?.focus(), 50); }} style={{
+          padding: "4px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600,
+          border: "none", cursor: "pointer", background: T.cy, color: T.bg,
+        }}>+ Add Habit</button>
+      </SectionHeader>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        {habits.map(h => {
+          const parts = (h.target || "").split(" | ");
+          const tVal = parts[0]?.trim();
+          const fVal = parts[1]?.trim() || "7";
+          const freqLabel = fVal === "7" ? "Daily" : `${fVal}d/wk`;
+          const displayLabel = tVal ? `${tVal} (${freqLabel})` : freqLabel;
+          const hoverText = `${h.name}${tVal ? ` - Target: ${tVal}` : ""} (${freqLabel})`;
+
+          return (
+            <div key={h.id} title={hoverText} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderRadius: 8, background: T.cd, border: `1px solid ${T.bs}` }}>
+              <HabitIcon emoji={h.emoji} size={14} style={{ color: h.color }} />
+              <span style={{ fontSize: 12, color: h.color, fontWeight: 500, flex: 1 }}>{h.name}</span>
+              <span style={{ fontSize: 10, color: T.dm, background: T.br, borderRadius: 4, padding: "1px 5px" }}>
+                {displayLabel}
+              </span>
+              <button onClick={() => onDelete(h.id)} style={{ background: "none", border: "none", color: T.dm, cursor: "pointer", fontSize: 12, padding: "0 2px", lineHeight: 1 }} title="Remove">×</button>
+            </div>
+          );
+        })}
+      </div>
+      {adding && (
+        <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10, padding: 16, borderRadius: 10, background: T.cd, border: `1px solid ${T.cy}40` }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ width: 36, height: 36, background: T.br, border: `1px solid ${T.br}`, borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <HabitIcon emoji={emoji} size={16} style={{ color: assignedColor }} />
+            </div>
+            <input ref={inputRef} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") submit(); if (e.key === "Escape") setAdding(false); }}
+              placeholder="Habit name..." style={{ flex: 1, background: T.br, border: `1px solid ${T.br}`, borderRadius: 6, color: T.tx, fontSize: 12, padding: "8px 12px", outline: "none" }} />
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {EMOJI_OPTIONS.map(em => (
+              <button key={em} onClick={() => setEmoji(em)} style={{ background: emoji === em ? `${T.cy}30` : "transparent", border: emoji === em ? `1px solid ${T.cy}` : `1px solid ${T.br}`, borderRadius: 6, width: 28, height: 28, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: emoji === em ? T.cy : T.su }}>
+                <HabitIcon emoji={em} size={14} />
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input value={targetVal} onChange={e => setTargetVal(e.target.value)}
+              placeholder="Target (e.g. 3L, 30m, 10k)..." style={{ flex: 1, background: T.br, border: `1px solid ${T.br}`, borderRadius: 6, color: T.tx, fontSize: 11, padding: "6px 10px", outline: "none" }} />
+            
+            <select value={frequency} onChange={e => setFrequency(e.target.value)} style={{ background: T.br, border: `1px solid ${T.br}`, borderRadius: 6, color: T.tx, fontSize: 11, padding: "6px 10px", outline: "none", cursor: "pointer" }}>
+              <option value="7">Daily</option>
+              <option value="6">6 days / week</option>
+              <option value="5">5 days / week</option>
+              <option value="4">4 days / week</option>
+              <option value="3">3 days / week</option>
+              <option value="2">2 days / week</option>
+              <option value="1">1 day / week</option>
+            </select>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginTop: 4 }}>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button onClick={submit} style={{ padding: "6px 16px", borderRadius: 6, background: T.cy, color: T.bg, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700 }}>Add</button>
+              <button onClick={() => setAdding(false)} style={{ padding: "6px 12px", borderRadius: 6, background: T.cd2, color: T.su, border: `1px solid ${T.br}`, cursor: "pointer", fontSize: 11 }}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ── FULL MONTH OVERVIEW ───────────────────────────────────────────────────────
+function FullMonthOverview({ habits, logs, toggleLog, monthYear }) {
+  const [my, setMy] = useState(monthYear || { year: new Date().getFullYear(), month: new Date().getMonth() });
+  const monthDates = getMonthDates(my.year, my.month);
+  const todayKey = getTodayKey();
+
+  return (
+    <Card accent={T.gn} style={{ marginBottom: 20 }}>
+      <SectionHeader icon={<Calendar size={14} />} title="Full Month Overview">
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 12, color: T.su }}>{FULL_MONTHS[my.month]} {my.year}</span>
+          <button onClick={() => setMy(m => { const d = new Date(m.year, m.month - 1); return { year: d.getFullYear(), month: d.getMonth() }; })} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>‹</button>
+          <button onClick={() => setMy({ year: new Date().getFullYear(), month: new Date().getMonth() })} style={{ padding: "0 8px", height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 10 }}>This Month</button>
+          <button onClick={() => setMy(m => { const d = new Date(m.year, m.month + 1); return { year: d.getFullYear(), month: d.getMonth() }; })} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>›</button>
+        </div>
+      </SectionHeader>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 800 }}>
+          <thead>
+            <tr style={{ borderBottom: `1px solid ${T.bs}` }}>
+              <th style={{ textAlign: "left", padding: "6px 12px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 110 }}>DATE</th>
+              <th style={{ textAlign: "left", padding: "6px 12px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 120 }}>PROGRESS BAR</th>
+              {habits.map(h => {
+                const parts = (h.target || "").split(" | ");
+                const tVal = parts[0]?.trim();
+                const fVal = parts[1]?.trim() || "7";
+                const freqLabel = fVal === "7" ? "Daily" : `${fVal}d/wk`;
+                const hoverText = `${h.name}${tVal ? ` (Target: ${tVal})` : ""} - ${freqLabel}`;
+                return (
+                  <th key={h.id} style={{ textAlign: "center", padding: "4px 3px", width: 26 }} title={hoverText}>
+                    <HabitIcon emoji={h.emoji} size={13} style={{ color: h.color }} />
+                  </th>
+                );
+              })}
+              <th style={{ padding: "6px 12px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 90 }}>DAILY STATUS</th>
+              <th style={{ padding: "6px 8px", fontSize: 10, color: T.su, fontWeight: 600, minWidth: 70 }}>MONTH</th>
+            </tr>
+          </thead>
+          <tbody>
+            {monthDates.map(date => {
+              const key = getDateKey(date);
+              const isToday = key === todayKey;
+              const { done, total, pct } = calcDayScore(logs, habits, key);
+              const dayLog = logs[key] || {};
+              return (
+                <tr key={key} style={{ borderBottom: `1px solid ${T.bs}`, background: isToday ? `${T.cy}06` : "transparent" }}>
+                  <td style={{ padding: "6px 12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      {isToday && <span style={{ width: 5, height: 5, borderRadius: 99, background: T.cy, flexShrink: 0 }} />}
+                      <span style={{ fontSize: 11, color: isToday ? T.cy : T.tx, fontWeight: isToday ? 600 : 400 }}>
+                        {date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </span>
+                    </div>
+                  </td>
+                  <td style={{ padding: "6px 12px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <ProgressBar pct={pct} color={pct === 100 ? T.gn : T.cy} height={4} />
+                      <span style={{ fontSize: 10, color: pct === 100 ? T.gn : T.dm, fontWeight: 600, minWidth: 26 }}>{pct}%</span>
+                    </div>
+                  </td>
+                  {habits.map(h => {
+                    const parts = (h.target || "").split(" | ");
+                    const tVal = parts[0]?.trim();
+                    const fVal = parts[1]?.trim() || "7";
+                    const freqLabel = fVal === "7" ? "Daily" : `${fVal}d/wk`;
+                    const hoverText = `${h.name}${tVal ? ` (Target: ${tVal})` : ""} - ${freqLabel}`;
+                    return (
+                      <td key={h.id} style={{ textAlign: "center", padding: "6px 3px" }} title={hoverText}>
+                        <CheckCell done={!!dayLog[h.id]} color={h.color} isToday={isToday} onClick={() => toggleLog(key, h.id)} />
+                      </td>
+                    );
+                  })}
+                  <td style={{ padding: "6px 12px" }}>
+                    {pct === 100
+                      ? <Badge color={T.gn}>✦ Perfect</Badge>
+                      : done > 0
+                      ? <span style={{ fontSize: 10, color: T.cy }}>✎ {done}/{total}</span>
+                      : <span style={{ fontSize: 10, color: T.dm }}>✎ Start logging</span>
+                    }
+                  </td>
+                  <td style={{ padding: "6px 8px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <Calendar size={12} style={{ color: T.dm }} />
+                      <span style={{ fontSize: 10, color: T.dm }}>{MONTHS[my.month]} | {String(my.year).slice(2)}</span>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {/* Average */}
+            <tr style={{ borderTop: `1px solid ${T.br}`, background: T.cd }}>
+              <td style={{ padding: "8px 12px" }}><span style={{ fontSize: 10, color: T.dm, fontWeight: 600, letterSpacing: "0.05em" }}>AVERAGE</span></td>
+              <td />
+              {habits.map(h => {
+                const avg = Math.round(monthDates.filter(d => (logs[getDateKey(d)] || {})[h.id]).length / monthDates.length * 100);
+                return <td key={h.id} style={{ textAlign: "center", padding: "8px 3px" }}><span style={{ fontSize: 10, color: avg > 50 ? h.color : T.dm, fontWeight: 600 }}>{avg}%</span></td>;
+              })}
+              <td /><td />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+// ── MONTHLY PERFORMANCE ───────────────────────────────────────────────────────
+function MonthlyPerformance({ logs, habits }) {
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+
+  return (
+    <Card accent={T.or} style={{ marginBottom: 20 }}>
+      <SectionHeader icon={<BarChart3 size={14} />} title="Monthly Performance Overview">
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button onClick={() => setYear(y => y - 1)} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>‹</button>
+          <span style={{ fontSize: 12, color: T.su, minWidth: 36, textAlign: "center" }}>{year}</span>
+          <button onClick={() => setYear(y => y + 1)} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>›</button>
+        </div>
+      </SectionHeader>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+        {FULL_MONTHS.map((mName, mi) => {
+          const isCurrent = mi === now.getMonth() && year === now.getFullYear();
+          const isPast = new Date(year, mi, 1) < new Date(now.getFullYear(), now.getMonth(), 1);
+          const monthDays = getMonthDates(year, mi);
+          const pct = habits.length === 0 ? 0 : Math.round(
+            monthDays.reduce((s, d) => s + calcDayProgress(logs, habits, getDateKey(d)), 0) / monthDays.length
+          );
+          const monthStr = `${MONTHS[mi]} | ${String(year).slice(2)}`;
+
+          return (
+            <div key={mi} style={{
+              borderRadius: 10, padding: "14px 14px 12px",
+              border: `1px solid ${isCurrent ? T.or + "60" : T.bs}`,
+              background: isCurrent ? `${T.or}08` : T.cd,
+              transition: "all .15s",
+            }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                <Calendar size={12} style={{ color: isCurrent ? T.or : isPast ? T.su : T.dm }} />
+                <span style={{ fontSize: 11, color: isCurrent ? T.or : isPast ? T.su : T.dm, fontWeight: isCurrent ? 700 : 500 }}>{monthStr}</span>
+              </div>
+              <div style={{ marginBottom: 6 }}>
+                <ProgressBar pct={isPast || isCurrent ? pct : 0} color={pct > 75 ? T.gn : pct > 50 ? T.cy : pct > 25 ? T.or : T.pk} height={5} />
+              </div>
+              {(isPast || isCurrent) ? (
+                <span style={{ fontSize: 11, fontWeight: 700, color: pct > 75 ? T.gn : pct > 50 ? T.cy : pct > 25 ? T.or : T.pk }}>{pct}%</span>
+              ) : (
+                <span style={{ fontSize: 10, color: T.dm }}>—</span>
+              )}
+              {isCurrent && <span style={{ marginLeft: 6, fontSize: 9, color: T.or }}>current</span>}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+
+
+// ── STAT CARDS ────────────────────────────────────────────────────────────────
+function StatCards({ logs, habits }) {
+  const streak = calcStreak(logs, habits);
+  const todayKey = getTodayKey();
+  const { done, total, pct } = calcDayScore(logs, habits, todayKey);
+  const perfectDays = Object.values(logs).filter(dayLog =>
+    dayLog && typeof dayLog === 'object' && habits.length > 0 && habits.every(h => dayLog[h.id])
+  ).length;
+  const totalLogs = Object.values(logs).reduce((s, d) => s + (d && typeof d === 'object' ? Object.values(d).filter(Boolean).length : 0), 0);
+
+  const cards = [
+    { v: `${done}/${total}`, l: "Today", s: `${pct}% complete`, c: T.cy },
+    { v: `${streak}d`, l: "Streak", s: "consecutive days", c: T.or },
+    { v: perfectDays, l: "Perfect Days", s: "100% completed", c: T.gn },
+    { v: totalLogs, l: "Total Logs", s: "habit completions", c: T.pu },
   ];
 
   return (
-    <div className="grid grid-cols-4 gap-4">
-      {stats.map(({ label, value, color, icon: Icon }) => (
-        <div key={label} className="card relative overflow-hidden text-center py-5"
-          style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 ${color}25` }}>
-          <div className="absolute top-0 left-0 right-0 h-px"
-            style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }} />
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center mx-auto mb-3"
-            style={{ background: `${color}15`, border: `1px solid ${color}30` }}>
-            <Icon size={16} style={{ color }} />
-          </div>
-          <p className="text-2xl font-bold text-white">{value}</p>
-          <p className="text-[11px] mt-1" style={{ color: '#64748b' }}>{label}</p>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 20 }}>
+      {cards.map((c, i) => (
+        <div key={i} style={{ background: T.sf, border: `1px solid ${T.br}`, borderRadius: 12, padding: "16px 16px 14px", position: "relative", overflow: "hidden" }}>
+          <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${c.c}, transparent)` }} />
+          <div style={{ fontSize: 26, fontWeight: 800, color: c.c, lineHeight: 1, marginBottom: 4 }}>{c.v}</div>
+          <div style={{ fontSize: 11, fontWeight: 600, color: T.su }}>{c.l}</div>
+          <div style={{ fontSize: 10, color: T.dm }}>{c.s}</div>
         </div>
       ))}
     </div>
   );
 }
 
-// ─── Week Overview Table ───────────────────────────────────────────────────────
-function WeekOverview({ habits, toggleCompletion }) {
-  const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
-  return (
-    <div className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.15)' }}>
-      <div className="absolute top-0 left-0 right-0 h-px"
-        style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
-      <div className="flex items-center justify-between mb-5">
-        <h3 className="text-sm font-semibold text-white">Week Overview</h3>
-        <span className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#475569' }}>
-          {new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-        </span>
-      </div>
+// ── COUNTDOWN WIDGET ──────────────────────────────────────────────────────────
+function CountdownWidget() {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
 
-      {habits.length === 0 ? (
-        <p className="text-sm text-center py-8" style={{ color: '#475569' }}>No habits yet — add one above!</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr>
-                <th className="text-left pb-3 pr-4 font-medium" style={{ color: '#64748b' }}>Habit</th>
-                {weekDays.map((d, i) => (
-                  <th key={d} className="text-center pb-3 px-1 font-semibold"
-                    style={{ color: i === todayIdx ? '#4FC3F7' : '#64748b' }}>{d}</th>
-                ))}
-                <th className="text-right pb-3 pl-4 font-medium" style={{ color: '#64748b' }}>🔥</th>
-                <th className="pb-3 pl-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {habits.map((h) => (
-                <tr key={h.id} style={{ borderTop: '1px solid #1e293b' }}>
-                  <td className="py-3 pr-4">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: h.color }} />
-                      <span style={{ color: '#cbd5e1' }}>{h.name}</span>
-                      {h.target && <span className="text-[10px]" style={{ color: '#475569' }}>{h.target}</span>}
-                    </div>
-                  </td>
-                  {weekDays.map((_, dayIdx) => {
-                    const done = h.completions[3 * 7 + dayIdx];
-                    const isToday = dayIdx === todayIdx;
-                    return (
-                      <td key={dayIdx} className="text-center py-3 px-1">
-                        <button
-                          onClick={() => toggleCompletion(h.id, 3, dayIdx)}
-                          className="w-6 h-6 rounded border transition-all mx-auto flex items-center justify-center"
-                          style={{
-                            background: done ? h.color : 'transparent',
-                            borderColor: done ? h.color : isToday ? `${h.color}60` : '#27272B',
-                            boxShadow: isToday && !done ? `0 0 0 1px ${h.color}40` : undefined,
-                          }}>
-                          {done && <Check size={11} color="#0D0D0F" strokeWidth={3} />}
-                        </button>
-                      </td>
-                    );
-                  })}
-                  <td className="text-right py-3 pl-4">
-                    <div className="flex items-center gap-1 justify-end">
-                      <Flame size={11} style={{ color: h.color }} />
-                      <span className="font-semibold" style={{ color: h.color }}>{h.streak}</span>
-                    </div>
-                  </td>
-                  <td className="py-3 pl-2">
-                    <button onClick={() => { /* delete handled by parent */ }}
-                      className="opacity-30 hover:opacity-80 transition-opacity" style={{ color: '#EF9A9A' }}>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
+  const diff = Math.max(0, endOfMonth - now);
+  const days = Math.floor(diff / 86400000);
+  const hours = Math.floor((diff % 86400000) / 3600000);
+  const mins = Math.floor((diff % 3600000) / 60000);
+  const secs = Math.floor((diff % 60000) / 1000);
+
+  return (
+    <div style={{ background: T.sf, border: `1px solid ${T.br}`, borderRadius: 12, padding: 16, marginBottom: 20, position: 'relative', overflow: 'hidden' }}>
+      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${T.cy}, transparent)` }} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginBottom: 10 }}>
+        {[{ v: days, l: "days" }, { v: hours, l: "hours" }, { v: mins, l: "mins" }, { v: secs, l: "secs" }].map(({ v, l }) => (
+          <div key={l} style={{ background: T.cd2, border: `1px solid ${T.br}`, borderRadius: 8, padding: "8px 12px", textAlign: "center", minWidth: 60 }}>
+            <div style={{ fontSize: 22, fontWeight: 800, color: T.tx, fontFamily: "monospace" }}>{String(v).padStart(2, "0")}</div>
+            <div style={{ fontSize: 9, color: T.dm, fontWeight: 600 }}>{l}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ textAlign: "center", fontSize: 11, color: T.su, fontWeight: 600 }}>Left in This Month</div>
     </div>
   );
 }
 
-// ─── Full Month Overview (4-week × 7-day grid per habit) ─────────────────────
-function FullMonthOverview({ habits, toggleCompletion }) {
-  const todayFlat = todayFlatIdx();
-  return (
-    <div className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(165,214,167,0.1)' }}>
-      <div className="absolute top-0 left-0 right-0 h-px"
-        style={{ background: 'linear-gradient(90deg, transparent, #A5D6A7, transparent)' }} />
-      <div className="flex items-center justify-between mb-5">
-        <h3 className="text-sm font-semibold text-white">Full Month Overview</h3>
-        <div className="flex gap-1 items-center text-[10px]" style={{ color: '#475569' }}>
-          {weekDays.map(d => (
-            <span key={d} className="w-7 text-center font-medium">{d[0]}</span>
-          ))}
-        </div>
-      </div>
+// ── MAIN PAGE ─────────────────────────────────────────────────────────────────
+export default function HabitTracker2() {
+  const [habits, setHabits] = useState([]);
+  const [logs, setLogs] = useState({});
+  const [anchor, setAnchor] = useState(new Date());
+  const [activeSection, setActiveSection] = useState("all");
 
-      {habits.length === 0 ? (
-        <p className="text-sm text-center py-8" style={{ color: '#475569' }}>Add habits to see the month overview.</p>
-      ) : (
-        <div className="space-y-4">
-          {habits.map(h => {
-            const weeklyPcts = [0, 1, 2, 3].map(w =>
-              Math.round(completionRatio(h, w) * 100)
-            );
-            return (
-              <div key={h.id}>
-                <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full" style={{ background: h.color }} />
-                    <span className="text-xs font-medium" style={{ color: '#e2e8f0' }}>{h.name}</span>
-                  </div>
-                  <span className="text-[10px]" style={{ color: '#475569' }}>
-                    {h.completions.filter(Boolean).length} / 28 days
-                  </span>
-                </div>
-                <div className="space-y-1">
-                  {[0, 1, 2, 3].map(week => (
-                    <div key={week} className="flex items-center gap-1">
-                      <span className="text-[9px] w-10 text-right mr-1" style={{ color: '#3f3f46' }}>
-                        Wk {week + 1}
-                      </span>
-                      {weekDays.map((_, dayIdx) => {
-                        const flatIdx = week * 7 + dayIdx;
-                        const done = h.completions[flatIdx];
-                        const isToday = flatIdx === todayFlat;
-                        return (
-                          <button
-                            key={dayIdx}
-                            onClick={() => toggleCompletion(h.id, week, dayIdx)}
-                            className="w-7 h-5 rounded transition-all flex items-center justify-center"
-                            style={{
-                              background: done ? h.color : '#1e1e22',
-                              border: isToday ? `1px solid ${h.color}80` : '1px solid transparent',
-                              opacity: done ? 1 : 0.5,
-                            }}>
-                            {done && <Check size={9} color="#0D0D0F" strokeWidth={3} />}
-                          </button>
-                        );
-                      })}
-                      <div className="ml-2 w-10 h-1.5 rounded-full overflow-hidden" style={{ background: '#27272B' }}>
-                        <div className="h-full rounded-full transition-all duration-300"
-                          style={{ width: `${weeklyPcts[week]}%`, background: h.color }} />
-                      </div>
-                      <span className="text-[9px] w-7" style={{ color: '#475569' }}>{weeklyPcts[week]}%</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Monthly Performance ───────────────────────────────────────────────────────
-function MonthlyPerformance({ habits }) {
-  const currentMonth = new Date().getMonth();
-  return (
-    <div className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(255,171,64,0.1)' }}>
-      <div className="absolute top-0 left-0 right-0 h-px"
-        style={{ background: 'linear-gradient(90deg, transparent, #FFAB40, transparent)' }} />
-      <div className="flex items-center gap-2 mb-5">
-        <Calendar size={14} style={{ color: '#FFAB40' }} />
-        <h3 className="text-sm font-semibold text-white">Monthly Performance Overview</h3>
-      </div>
-      <div className="grid grid-cols-6 gap-3">
-        {MONTH_NAMES.map((month, idx) => {
-          const isCurrent = idx === currentMonth;
-          const isPast = idx < currentMonth;
-          // Simulate monthly score: past months get a score from habits' overall completions
-          const score = isPast
-            ? Math.round(40 + Math.random() * 50)
-            : isCurrent
-            ? habits.length > 0
-              ? Math.round((habits.reduce((s, h) => s + h.streak, 0) / (habits.length * 28)) * 100)
-              : 0
-            : null;
-
-          return (
-            <div key={month}
-              className="rounded-xl p-3 text-center transition-all"
-              style={{
-                background: isCurrent ? 'rgba(255,171,64,0.12)' : '#161619',
-                border: isCurrent ? '1px solid rgba(255,171,64,0.3)' : '1px solid #27272B',
-              }}>
-              <p className="text-[10px] font-semibold mb-2"
-                style={{ color: isCurrent ? '#FFAB40' : isPast ? '#94a3b8' : '#3f3f46' }}>
-                {month}
-              </p>
-              {score !== null ? (
-                <>
-                  <div className="w-full h-1 rounded-full mb-1.5" style={{ background: '#27272B' }}>
-                    <div className="h-full rounded-full"
-                      style={{
-                        width: `${score}%`,
-                        background: score > 70 ? '#A5D6A7' : score > 40 ? '#FFAB40' : '#EF9A9A'
-                      }} />
-                  </div>
-                  <p className="text-xs font-bold"
-                    style={{ color: score > 70 ? '#A5D6A7' : score > 40 ? '#FFAB40' : '#EF9A9A' }}>
-                    {score}%
-                  </p>
-                </>
-              ) : (
-                <p className="text-[10px]" style={{ color: '#27272B' }}>—</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ─── Streak Milestones ─────────────────────────────────────────────────────────
-function StreakMilestones({ habits }) {
-  const milestones = [3, 7, 14, 21, 30, 60, 100];
-  return (
-    <div className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(206,147,216,0.1)' }}>
-      <div className="absolute top-0 left-0 right-0 h-px"
-        style={{ background: 'linear-gradient(90deg, transparent, #CE93D8, transparent)' }} />
-      <div className="flex items-center gap-2 mb-5">
-        <Trophy size={14} style={{ color: '#CE93D8' }} />
-        <h3 className="text-sm font-semibold text-white">Streak Milestones</h3>
-      </div>
-      {habits.length === 0 ? (
-        <p className="text-sm text-center py-6" style={{ color: '#475569' }}>Track habits to earn streak milestones.</p>
-      ) : (
-        <div className="space-y-4">
-          {habits.map(h => (
-            <div key={h.id}>
-              <div className="flex items-center gap-2 mb-2">
-                <div className="w-2 h-2 rounded-full" style={{ background: h.color }} />
-                <span className="text-xs font-medium" style={{ color: '#e2e8f0' }}>{h.name}</span>
-                <span className="text-[10px] ml-auto" style={{ color: h.color }}>
-                  {h.streak} day streak
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {milestones.map(m => {
-                  const reached = h.streak >= m;
-                  const isNext = !reached && milestones.find(x => x > h.streak) === m;
-                  return (
-                    <div key={m} title={`${m}-day milestone`}
-                      className="flex flex-col items-center gap-1 flex-1">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center transition-all"
-                        style={{
-                          background: reached ? `${h.color}20` : '#161619',
-                          border: reached ? `1px solid ${h.color}60` : isNext ? `1px dashed ${h.color}40` : '1px solid #1e1e22',
-                        }}>
-                        <Trophy size={12} style={{ color: reached ? h.color : isNext ? `${h.color}50` : '#27272B' }} />
-                      </div>
-                      <span className="text-[9px]" style={{ color: reached ? h.color : '#3f3f46' }}>{m}d</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Main Page ─────────────────────────────────────────────────────────────────
-export default function HabitTracker() {
-  const [habits, setHabits] = useState(() => store.getHabits());
-  const [showAddHabit, setShowAddHabit] = useState(false);
-  const [newHabitName, setNewHabitName] = useState('');
-  const [newHabitTarget, setNewHabitTarget] = useState('');
-
+  // Load initial habits & logs from Supabase with fallbacks
   useEffect(() => {
-    store.setHabits(habits);
-  }, [habits]);
+    const localHabits = localStorage.getItem("gl_habits2");
+    const localLogs = localStorage.getItem("gl_logs2");
 
-  const toggleCompletion = (habitId, weekIdx, dayIdx) => {
-    setHabits(prev => prev.map(h => {
-      if (h.id !== habitId) return h;
-      const newComp = [...h.completions];
-      newComp[weekIdx * 7 + dayIdx] = !newComp[weekIdx * 7 + dayIdx];
-      const streak = newComp.filter(Boolean).length;
-      return { ...h, completions: newComp, streak };
-    }));
+    Promise.all([
+      store.apiGet('http://localhost:5000/api/habits', () => store.getHabits()),
+      store.apiGet('http://localhost:5000/api/settings', () => ({}))
+    ]).then(([habitsData, settingsData]) => {
+      const serverLogs = settingsData?.habit_logs || {};
+      const isInitialized = serverLogs._initialized || localStorage.getItem("gl_habits_initialized") === "true";
+
+      setLogs(serverLogs);
+      if (localLogs) {
+        try {
+          const parsedLocal = JSON.parse(localLogs);
+          setLogs(prev => ({ ...parsedLocal, ...serverLogs }));
+        } catch {}
+      }
+
+      if (habitsData && habitsData.length > 0) {
+        const mapped = habitsData.map((h) => ({
+          id: h.id,
+          name: h.name,
+          color: h.color,
+          emoji: h.emoji || '⭐',
+          target: h.target || '',
+        }));
+        setHabits(mapped);
+        localStorage.setItem("gl_habits2", JSON.stringify(mapped));
+        localStorage.setItem("gl_habits_initialized", "true");
+      } else {
+        if (isInitialized) {
+          setHabits([]);
+          localStorage.setItem("gl_habits2", JSON.stringify([]));
+          localStorage.setItem("gl_habits_initialized", "true");
+        } else {
+          setHabits(DEFAULT_HABITS);
+          localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
+          localStorage.setItem("gl_habits_initialized", "true");
+
+          store.apiPost('http://localhost:5000/api/habits/sync', { habits: DEFAULT_HABITS })
+            .catch(err => console.warn('Failed to sync initial habits:', err.message));
+
+          const newLogs = { ...serverLogs, _initialized: true };
+          setLogs(newLogs);
+          localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
+          store.apiPost('http://localhost:5000/api/settings', { habitLogs: newLogs })
+            .catch(err => console.warn('Failed to save settings initialization:', err.message));
+        }
+      }
+    });
+  }, []);
+
+  // Sync logs back to DB settings
+  const saveLogsToDb = async (newLogs) => {
+    try {
+      localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
+      await store.apiPost('http://localhost:5000/api/settings', { habitLogs: newLogs });
+    } catch (err) {
+      console.warn('Failed to save habit logs to DB settings:', err.message);
+    }
   };
 
-  const addHabit = () => {
-    if (!newHabitName.trim()) return;
-    const colorIdx = habits.length % HABIT_COLORS.length;
-    setHabits(prev => [...prev, {
-      id: String(Date.now()),
-      name: newHabitName.trim(),
-      target: newHabitTarget || '',
-      color: HABIT_COLORS[colorIdx],
-      streak: 0,
-      completions: Array(28).fill(false),
-    }]);
-    setNewHabitName('');
-    setNewHabitTarget('');
-    setShowAddHabit(false);
+  const toggleLog = (key, habitId) => {
+    const updatedLogs = { ...logs, [key]: { ...(logs[key] || {}), [habitId]: !(logs[key]?.[habitId]) } };
+    setLogs(updatedLogs);
+    saveLogsToDb(updatedLogs);
   };
 
-  const deleteHabit = (id) => setHabits(prev => prev.filter(h => h.id !== id));
+  const addHabit = async (h) => {
+    const updated = [...habits, h];
+    setHabits(updated);
+    try {
+      localStorage.setItem("gl_habits2", JSON.stringify(updated));
+      await store.apiPost('http://localhost:5000/api/habits', h);
+    } catch (err) {
+      console.warn('Failed to save habit to DB:', err.message);
+    }
+  };
 
-  const totalCompletions = habits.reduce((s, h) => s + h.streak, 0);
+  const deleteHabit = async (id) => {
+    const updated = habits.filter(h => h.id !== id);
+    setHabits(updated);
+    try {
+      localStorage.setItem("gl_habits2", JSON.stringify(updated));
+      await store.apiDelete(`http://localhost:5000/api/habits/${id}`);
+    } catch (err) {
+      console.warn('Failed to delete habit from DB:', err.message);
+    }
+  };
+
+  const handleReset = async () => {
+    const clearedLogs = { _initialized: true };
+    setLogs(clearedLogs);
+    setHabits([]);
+    try {
+      localStorage.setItem("gl_logs2", JSON.stringify(clearedLogs));
+      localStorage.setItem("gl_habits2", JSON.stringify([]));
+      localStorage.setItem("gl_habits_initialized", "true");
+      await store.apiPost('http://localhost:5000/api/settings', { habitLogs: clearedLogs });
+      await store.apiPost('http://localhost:5000/api/habits/sync', { habits: [] });
+    } catch (err) {
+      console.warn('Failed to reset habits/logs in DB:', err.message);
+    }
+  };
+
+  const handleLoadTemplates = async () => {
+    setHabits(DEFAULT_HABITS);
+    try {
+      localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
+      localStorage.setItem("gl_habits_initialized", "true");
+      await store.apiPost('http://localhost:5000/api/habits/sync', { habits: DEFAULT_HABITS });
+    } catch (err) {
+      console.warn('Failed to load default templates in DB:', err.message);
+    }
+  };
+
+  const handleMarkAllToday = async () => {
+    const k = getTodayKey();
+    const currentTodayLog = logs[k] || {};
+    const updatedTodayLog = {};
+    habits.forEach(h => {
+      updatedTodayLog[h.id] = true;
+    });
+    const updatedLogs = { ...logs, [k]: { ...currentTodayLog, ...updatedTodayLog } };
+    setLogs(updatedLogs);
+    saveLogsToDb(updatedLogs);
+  };
+
+  const navItems = [
+    { id: "all", label: "All", icon: Zap },
+    { id: "week", label: "Week Overview", icon: Calendar },
+    { id: "month", label: "Full Month", icon: CalendarDays },
+    { id: "performance", label: "Performance", icon: BarChart3 },
+  ];
+
+  const show = (id) => activeSection === "all" || activeSection === id;
 
   return (
-    <div className="flex flex-col h-full bg-[#0D0D0F] text-[#e2e8f0]">
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", background: T.bg, color: T.tx }}>
       <TopBar
-        title="Habit Tracker"
-        subtitle={`${habits.length} active habits · ${totalCompletions} total completions`}
+        title="Habit Tracker 2.0"
+        subtitle={`${habits.length} active habits · Track. Measure. Improve.`}
         actions={
-          <button className="btn-primary flex items-center gap-2" onClick={() => setShowAddHabit(true)}>
-            <Plus size={14} /> Add Habit
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={handleMarkAllToday} className="btn-primary text-xs px-3 py-1.5" style={{ background: T.gn, color: T.bg }}>
+              ✓ Mark All Today
+            </button>
+            <button onClick={handleLoadTemplates} className="btn-secondary text-xs px-3 py-1.5" style={{ background: T.cy, color: T.bg }}>
+              ★ Load Templates
+            </button>
+            <button onClick={handleReset} className="btn-secondary text-xs px-3 py-1.5">Reset</button>
+          </div>
         }
       />
 
-      {/* Add Habit Modal */}
-      {showAddHabit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}
-          onClick={e => { if (e.target === e.currentTarget) setShowAddHabit(false); }}>
-          <div className="rounded-2xl p-6 w-full max-w-sm" style={{ background: '#161619', border: '1px solid #27272B', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
-            <div className="flex items-center justify-between mb-5">
-              <h3 className="text-base font-semibold text-white">New Habit</h3>
-              <button onClick={() => setShowAddHabit(false)} style={{ color: '#64748b' }}><X size={16} /></button>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <label className="label">Habit Name</label>
-                <input className="input w-full" placeholder="e.g. Morning Exercise" autoFocus
-                  value={newHabitName} onChange={e => setNewHabitName(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') addHabit(); }} />
-              </div>
-              <div>
-                <label className="label">Target (optional)</label>
-                <input className="input w-full" placeholder="e.g. 30 min, 8 glasses"
-                  value={newHabitTarget} onChange={e => setNewHabitTarget(e.target.value)} />
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setShowAddHabit(false)} className="btn-secondary flex-1 justify-center">Cancel</button>
-                <button onClick={addHabit} className="btn-primary flex-1 justify-center">Add Habit</button>
-              </div>
-            </div>
+      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+        {/* Sub Navigation */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${T.br}`, paddingBottom: 12 }}>
+          <div style={{ display: "flex", gap: 4 }}>
+            {navItems.map(n => {
+              const Icon = n.icon;
+              return (
+                <button key={n.id} onClick={() => setActiveSection(n.id)} style={{
+                  padding: "6px 14px", borderRadius: 8, fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer",
+                  background: activeSection === n.id ? `${T.cy}20` : "transparent",
+                  color: activeSection === n.id ? T.cy : T.su,
+                  transition: "all .15s",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                }}>
+                  <Icon size={12} />
+                  <span>{n.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          
+          <div style={{ fontSize: 11, color: T.su }}>
+            {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
           </div>
         </div>
-      )}
 
-      <div className="flex-1 overflow-y-auto p-8 space-y-6">
-        {/* Hero Stats */}
-        <HeroStats habits={habits} />
+        <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 20, alignItems: "start" }}>
+          {/* Left sidebar */}
+          <div>
+            <CountdownWidget />
+            {/* Quick today log */}
+            <Card accent={T.cy} style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: T.su, marginBottom: 10, letterSpacing: "0.05em" }}>TODAY'S LOG</div>
+              {habits.map(h => {
+                const done = !!(logs[getTodayKey()] || {})[h.id];
+                return (
+                  <button key={h.id} onClick={() => toggleLog(getTodayKey(), h.id)} style={{
+                    width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, border: "none", cursor: "pointer", marginBottom: 4,
+                    background: done ? `${h.color}15` : "transparent",
+                    transition: "background .15s",
+                    textAlign: "left"
+                  }}>
+                    <CheckCell done={done} color={h.color} isToday />
+                    <span style={{ fontSize: 11, color: done ? h.color : T.su, fontWeight: done ? 600 : 400 }}>{h.name}</span>
+                  </button>
+                );
+              })}
+            </Card>
+          </div>
 
-        {/* Week Overview */}
-        <WeekOverview habits={habits} toggleCompletion={toggleCompletion} />
-
-        {/* Full Month Overview */}
-        <FullMonthOverview habits={habits} toggleCompletion={toggleCompletion} />
-
-        {/* Monthly Performance */}
-        <MonthlyPerformance habits={habits} />
-
-        {/* Streak Milestones */}
-        <StreakMilestones habits={habits} />
+          {/* Main content */}
+          <div>
+            <StatCards logs={logs} habits={habits} />
+            {show("week") && <WeekOverview habits={habits} logs={logs} toggleLog={toggleLog} anchor={anchor} setAnchor={setAnchor} />}
+            <div style={{ marginTop: 20 }} />
+            {show("week") && <HabitList habits={habits} onAdd={addHabit} onDelete={deleteHabit} />}
+            {show("month") && <FullMonthOverview habits={habits} logs={logs} toggleLog={toggleLog} />}
+            {show("performance") && <MonthlyPerformance logs={logs} habits={habits} />}
+          </div>
+        </div>
       </div>
     </div>
   );

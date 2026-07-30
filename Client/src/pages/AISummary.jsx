@@ -6,8 +6,8 @@ import { supabase } from '../supabase';
 import { store } from '../store';
 
 function TrendIcon({ trend }) {
-  if (trend === 'up') return <TrendingUp size={13} style={{ color: '#A5D6A7' }} />;
-  if (trend === 'down') return <TrendingDown size={13} style={{ color: '#FFAB40' }} />;
+  if (trend === 'up') return <TrendingUp size={13} style={{ color: 'var(--color-accent-green)' }} />;
+  if (trend === 'down') return <TrendingDown size={13} style={{ color: 'var(--color-accent-orange)' }} />;
   return <Minus size={13} style={{ color: '#64748b' }} />;
 }
 
@@ -56,6 +56,16 @@ export default function AISummary() {
       });
       setHeatmapGrid(heatmapRes.data.grid || []);
 
+      // Fetch settings to retrieve persisted summary
+      try {
+        const settingsRes = await store.apiGet('http://localhost:5000/api/settings', () => ({}));
+        if (settingsRes && settingsRes.ai_summary) {
+          setAiSummary(settingsRes.ai_summary);
+        }
+      } catch (settingsErr) {
+        console.warn('Failed to load settings in AISummary:', settingsErr.message);
+      }
+
     } catch (err) {
       console.error('AI summary page fetch error:', err);
     } finally {
@@ -98,14 +108,14 @@ export default function AISummary() {
         setHeatmapGrid(currentGrid);
       }
 
-      const res = await axios.post('http://localhost:5000/api/ai/summary', {
+      const res = await store.apiPost('http://localhost:5000/api/ai/summary', {
         activity: currentDb?.activity || [],
         stats: currentDb?.stats || {},
         heatmapGrid: currentGrid || [],
         username: currentDb?.profile?.name || 'Developer'
       });
 
-      const text = res.data.summary || '';
+      const text = res.summary || '';
       setAiSummary(text);
       localStorage.setItem('devflow_ai_summary', text);
     } catch (err) {
@@ -119,7 +129,7 @@ export default function AISummary() {
   // ---- Dynamic Calculations ----
   const commitsToday = dbData?.stats?.commitsToday || 0;
   const tasksDoneToday = tasks.filter(t => t.colId === 'done').length;
-  
+
   // Calculate habits completed today (current week 4 is index 3*7, plus todayIdx)
   const habitsDoneToday = habits.filter(h => h.completions?.[3 * 7 + todayIdx]).length;
 
@@ -141,9 +151,8 @@ export default function AISummary() {
   // Weekly Trend Chart Data mapping (last 7 days of heatmap commits)
   const weeklyTrendData = Array.from({ length: 7 }).map((_, index) => {
     const dayOffset = 6 - index;
-    const targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() - dayOffset);
-    const dayLabel = targetDate.toLocaleDateString('en-US', { weekday: 'short' });
+    const targetDate = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() - dayOffset));
+    const dayLabel = targetDate.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
     const formattedDate = targetDate.toISOString().split('T')[0];
 
     // Find commits for this date
@@ -166,37 +175,37 @@ export default function AISummary() {
   const dynamicInsights = [
     {
       title: 'Current Productivity Wave',
-      body: commitsToday > 0 
-        ? `You completed ${commitsToday} commit(s) today. Your code contribution rate is currently above your 14-day average of ${avgCommits}/day.` 
+      body: commitsToday > 0
+        ? `You completed ${commitsToday} commit(s) today. Your code contribution rate is currently above your 14-day average of ${avgCommits}/day.`
         : 'No code commits recorded today. Tackle a quick task or sync updates to maintain development momentum.',
-      color: '#4FC3F7',
+      color: 'var(--color-accent-cyan)',
       trend: commitsToday > 0 ? 'up' : 'down'
     },
     {
       title: 'Task Execution Rate',
-      body: tasksDoneToday > 0 
+      body: tasksDoneToday > 0
         ? `Completed ${tasksDoneToday} task(s) today. Continuing this pace keeps you highly productive and close to your milestone target.`
         : 'No tasks completed today. Review your checklist to see what high-impact work you can resolve next.',
-      color: '#A5D6A7',
+      color: 'var(--color-accent-green)',
       trend: tasksDoneToday > 0 ? 'up' : 'neutral'
     },
     {
       title: 'Daily Streak Tracker',
-      body: habitsDoneToday > 0 
+      body: habitsDoneToday > 0
         ? `Completed ${habitsDoneToday} habit(s) today. Great job keeping up with health and work routines for code-life balance.`
         : 'Ensure you take a moment to track your daily health habits, like hydration and exercise, to prevent burnout.',
-      color: '#CE93D8',
+      color: 'var(--color-accent-purple)',
       trend: habitsDoneToday > 0 ? 'up' : 'neutral'
     }
   ];
 
   return (
-    <div className="flex flex-col h-full bg-[#0D0D0F] text-[#e2e8f0]">
+    <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
       <TopBar title="AI Summary" subtitle="Intelligent insights powered by your activity data"
         actions={
-          <button 
-            className="btn-primary flex items-center gap-2" 
-            onClick={handleRegenerate} 
+          <button
+            className="btn-primary flex items-center gap-2"
+            onClick={handleRegenerate}
             disabled={loading || tokenMissing}
           >
             {loading ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
@@ -216,17 +225,17 @@ export default function AISummary() {
         <div className="grid grid-cols-3 gap-4">
           {/* Productivity Gauge */}
           <div className="card col-span-1 flex flex-col items-center justify-center text-center relative overflow-hidden py-8"
-            style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.2)' }}>
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
-            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at 50% 50%, rgba(79,195,247,0.06) 0%, transparent 70%)' }} />
-            
+            style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 20%, transparent)' }}>
+            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
+            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--color-accent-cyan) 6%, transparent) 0%, transparent 70%)' }} />
+
             <div className="relative">
               <div className="relative w-28 h-28 mx-auto mb-4">
                 <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
                   <circle cx="60" cy="60" r="52" fill="none" stroke="#27272B" strokeWidth="8" />
-                  <circle cx="60" cy="60" r="52" fill="none" stroke="#4FC3F7" strokeWidth="8" strokeLinecap="round"
+                  <circle cx="60" cy="60" r="52" fill="none" stroke="var(--color-accent-cyan)" strokeWidth="8" strokeLinecap="round"
                     strokeDasharray={`${(todayScore / 100) * (2 * Math.PI * 52)} ${2 * Math.PI * 52}`}
-                    style={{ filter: 'drop-shadow(0 0 8px rgba(79,195,247,0.5))', transition: 'stroke-dasharray 0.5s ease' }} />
+                    style={{ filter: 'drop-shadow(0 0 8px var(--shadow-glow-color, rgba(79,195,247,0.5)))', transition: 'stroke-dasharray 0.5s ease' }} />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-4xl font-bold text-white">{todayScore}</span>
@@ -236,12 +245,12 @@ export default function AISummary() {
               <p className="text-sm font-semibold text-white">Productivity Score</p>
               <p className="text-xs" style={{ color: '#64748b' }}>Dynamic daily performance</p>
               <div className="mt-3 flex items-center gap-1.5 justify-center px-3 py-1.5 rounded-full"
-                style={{ 
-                  background: todayScore > 40 ? 'rgba(165,214,167,0.1)' : 'rgba(255,171,64,0.1)', 
-                  border: todayScore > 40 ? '1px solid rgba(165,214,167,0.2)' : '1px solid rgba(255,171,64,0.2)' 
+                style={{
+                  background: todayScore > 40 ? 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)' : 'color-mix(in srgb, var(--color-accent-orange) 10%, transparent)',
+                  border: todayScore > 40 ? '1px solid color-mix(in srgb, var(--color-accent-green) 20%, transparent)' : '1px solid color-mix(in srgb, var(--color-accent-orange) 20%, transparent)'
                 }}>
                 <TrendIcon trend={todayScore > 40 ? 'up' : 'neutral'} />
-                <span className="text-xs font-medium" style={{ color: todayScore > 40 ? '#A5D6A7' : '#FFAB40' }}>
+                <span className="text-xs font-medium" style={{ color: todayScore > 40 ? 'var(--color-accent-green)' : 'var(--color-accent-orange)' }}>
                   {todayScore > 75 ? 'Outstanding' : todayScore > 40 ? 'Active' : 'Get Started'}
                 </span>
               </div>
@@ -249,19 +258,19 @@ export default function AISummary() {
           </div>
 
           {/* Today's AI Summary Card */}
-          <div className="card col-span-2 relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(206,147,216,0.2)' }}>
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, #CE93D8, transparent)' }} />
-            <div className="absolute -bottom-8 -right-8 w-40 h-40 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(206,147,216,0.08) 0%, transparent 70%)' }} />
-            
+          <div className="card col-span-2 relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
+            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
+            <div className="absolute -bottom-8 -right-8 w-40 h-40 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--color-accent-purple) 8%, transparent) 0%, transparent 70%)' }} />
+
             <div className="flex items-center gap-2 mb-4">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'rgba(206,147,216,0.15)', border: '1px solid rgba(206,147,216,0.25)' }}>
-                <Sparkles size={15} style={{ color: '#CE93D8' }} />
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
+                <Sparkles size={15} style={{ color: 'var(--color-accent-purple)' }} />
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-white">Today's Summary</h3>
                 <p className="text-xs" style={{ color: '#64748b' }}>Generated from your live workspace activity</p>
               </div>
-              <span className="badge ml-auto" style={{ background: 'rgba(165,214,167,0.1)', color: '#A5D6A7', border: '1px solid rgba(165,214,167,0.2)' }}>
+              <span className="badge ml-auto" style={{ background: 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)', color: 'var(--color-accent-green)', border: '1px solid color-mix(in srgb, var(--color-accent-green) 20%, transparent)' }}>
                 {todayScore > 60 ? 'Optimal Performance' : 'Work Mode Active'}
               </span>
             </div>
@@ -287,13 +296,13 @@ export default function AISummary() {
 
         <div className="grid grid-cols-3 gap-4">
           {/* Weekly Trend Chart */}
-          <div className="card col-span-1" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.1)' }}>
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
+          <div className="card col-span-1" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 10%, transparent)' }}>
+            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
             <div className="flex items-center justify-between mb-1">
               <h3 className="text-sm font-semibold text-white">Weekly Trend</h3>
               <span className="text-xs text-[#64748b]">Score Progress</span>
             </div>
-            
+
             {/* Chart */}
             <div className="flex items-end gap-3 pt-4">
               {weeklyTrendData.map((d, i) => {
@@ -310,20 +319,20 @@ export default function AISummary() {
                         width: '100%',
                         minWidth: 16,
                         height: Math.max(h, 8),
-                        background: isToday ? 'linear-gradient(180deg, #4FC3F7, #29B6F6)' : `rgba(79,195,247,${0.15 + (d.score / 100) * 0.35})`,
-                        boxShadow: isToday ? '0 0 12px rgba(79,195,247,0.4)' : undefined,
+                        background: isToday ? 'var(--background-image-cyan-gradient)' : `color-mix(in srgb, var(--color-accent-cyan) ${Math.round((0.15 + (d.score / 100) * 0.35) * 100)}%, transparent)`,
+                        boxShadow: isToday ? '0 0 12px var(--shadow-glow-color, rgba(79,195,247,0.4))' : undefined,
                       }} />
                     </div>
-                    <span className="text-[10px] font-medium" style={{ color: isToday ? '#4FC3F7' : '#64748b' }}>{d.day}</span>
+                    <span className="text-[10px] font-medium" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b' }}>{d.day}</span>
                   </div>
                 );
               })}
             </div>
 
             <div className="flex items-center justify-between gap-2 mt-4 pt-4" style={{ borderTop: '1px solid #27272B' }}>
-              {[{ icon: Zap, label: 'Avg commits', value: `${avgCommits}/day`, color: '#4FC3F7' },
-                { icon: Target, label: 'Tasks done', value: `${tasksDoneToday} today`, color: '#A5D6A7' },
-                { icon: Clock, label: 'Focus time', value: `${focusTimeHours}h today`, color: '#FFAB40' }].map(({ icon: Icon, label, value, color }) => (
+              {[{ icon: Zap, label: 'Avg commits', value: `${avgCommits}/day`, color: 'var(--color-accent-cyan)' },
+              { icon: Target, label: 'Tasks done', value: `${tasksDoneToday} today`, color: 'var(--color-accent-green)' },
+              { icon: Clock, label: 'Focus time', value: `${focusTimeHours}h today`, color: 'var(--color-accent-orange)' }].map(({ icon: Icon, label, value, color }) => (
                 <div key={label} className="flex items-center gap-2">
                   <Icon size={12} style={{ color }} />
                   <div>
@@ -338,10 +347,10 @@ export default function AISummary() {
           {/* Dynamic Insights list */}
           <div className="col-span-2 space-y-3">
             {dynamicInsights.map((ins, i) => (
-              <div key={i} className="card" style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 ${ins.color}15`, padding: '14px' }}>
+              <div key={i} className="card" style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${ins.color} 15%, transparent)`, padding: '14px' }}>
                 <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${ins.color}, transparent)` }} />
                 <div className="flex items-start gap-3">
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: `${ins.color}15` }}>
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: `color-mix(in srgb, ${ins.color} 15%, transparent)` }}>
                     <Zap size={13} style={{ color: ins.color }} />
                   </div>
                   <div className="flex-1 min-w-0">
