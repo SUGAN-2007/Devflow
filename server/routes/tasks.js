@@ -83,13 +83,6 @@ router.delete('/:id', authMiddleware, async (req, res) => {
 router.post('/sync', authMiddleware, async (req, res) => {
   const { tasks = [] } = req.body;
   try {
-    // Delete existing tasks for user
-    await supabase
-      .from('tasks')
-      .delete()
-      .eq('user_id', req.user.id);
-      
-    // Insert new tasks if any
     if (tasks.length > 0) {
       const rows = tasks.map(t => ({
         id: t.id,
@@ -101,16 +94,33 @@ router.post('/sync', authMiddleware, async (req, res) => {
         assignee: t.assignee || 'JD',
         due_date: t.due_date || null
       }));
-      
+
+      // Upsert: insert or update on conflict — avoids duplicate key errors
+      // from concurrent syncs or re-syncing already-existing IDs
       const { data, error } = await supabase
         .from('tasks')
-        .insert(rows)
+        .upsert(rows, { onConflict: 'id' })
         .select();
-        
+
       if (error) throw error;
+
+      // Remove tasks from DB that are no longer in the local list
+      const incomingIds = rows.map(r => r.id);
+      await supabase
+        .from('tasks')
+        .delete()
+        .eq('user_id', req.user.id)
+        .not('id', 'in', `(${incomingIds.join(',')})`);
+
       return res.json(data);
     }
-    
+
+    // No tasks — wipe all for this user
+    await supabase
+      .from('tasks')
+      .delete()
+      .eq('user_id', req.user.id);
+
     res.json([]);
   } catch (err) {
     console.error('Error syncing tasks:', err.message);

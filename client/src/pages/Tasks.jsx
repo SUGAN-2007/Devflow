@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Plus, GripVertical, X, Check, Sparkles, RefreshCw, Trash2, Mic, Pause } from 'lucide-react';
+import { Plus, GripVertical, X, Check, Sparkles, RefreshCw, Trash2, Mic, Pause, LayoutList, Columns3 } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { store } from '../store';
 
@@ -40,9 +40,53 @@ function flattenColumns(columns) {
 
 const FILTERS = ['All', 'High', 'Medium', 'Low'];
 
+function formatDateTime(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+function formatTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+function formatDateKey(iso) {
+  if (!iso) return 'No Date';
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+/** Group all tasks from all columns by their creation date, sorted by time within each group */
+function buildDateGroups(columns) {
+  const allTasks = columns.flatMap((c) =>
+    c.tasks.map((t) => ({ ...t, colId: c.id, colLabel: c.label, colColor: c.color }))
+  );
+  const groups = {};
+  allTasks.forEach((t) => {
+    const key = t.createdAt ? new Date(t.createdAt).toDateString() : 'No Date';
+    if (!groups[key]) groups[key] = { dateLabel: formatDateKey(t.createdAt), tasks: [] };
+    groups[key].tasks.push(t);
+  });
+  // Sort tasks within each group by time
+  Object.values(groups).forEach((g) => {
+    g.tasks.sort((a, b) => {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return ta - tb;
+    });
+  });
+  // Sort date groups newest first
+  return Object.entries(groups)
+    .sort(([ka], [kb]) => new Date(kb).getTime() - new Date(ka).getTime())
+    .map(([, g]) => g);
+}
+
 function TaskCard({ task, onMove, fromCol, columns, onDelete }) {
   const p = priorityConfig[task.priority];
   const [showOptionsModal, setShowOptionsModal] = useState(false);
+  const createdLabel = formatDateTime(task.createdAt);
   return (
     <>
       <div className="card group transition-all duration-150 relative" style={{ padding: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
@@ -58,19 +102,16 @@ function TaskCard({ task, onMove, fromCol, columns, onDelete }) {
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap pl-5">
+        <div className="flex items-center gap-2 pl-5">
           <span className="badge" style={{ background: p.bg, color: p.color, border: `1px solid ${p.color}30` }}>{p.label}</span>
-          {task.tags.map((tag) => (
-            <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded-full"
-              style={{ background: `color-mix(in srgb, ${tagColors[tag] || 'var(--color-accent-cyan)'} 12%, transparent)`, color: tagColors[tag] || 'var(--color-accent-cyan)' }}>
-              {tag}
-            </span>
-          ))}
           <div className="ml-auto w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0"
             style={{ background: avatarMap[task.assignee] || 'var(--color-accent-cyan)', color: '#0D0D0F' }} title={task.assignee}>
             {task.assignee}
           </div>
         </div>
+        {createdLabel && (
+          <p className="pl-5 mt-2 text-[10px]" style={{ color: '#475569' }}>{createdLabel}</p>
+        )}
       </div>
 
       {showOptionsModal && (
@@ -121,7 +162,7 @@ function AddTaskForm({ colId, onAdd, onCancel }) {
 
   const submit = () => {
     if (!title.trim()) return;
-    onAdd(colId, { id: `t${Date.now()}`, title: title.trim(), priority, tags: [], assignee: 'JD' });
+    onAdd(colId, { id: `t${Date.now()}`, title: title.trim(), priority, tags: [], assignee: 'JD', createdAt: new Date().toISOString() });
     setTitle('');
   };
 
@@ -149,6 +190,81 @@ function AddTaskForm({ colId, onAdd, onCancel }) {
   );
 }
 
+/** Modal shown after AI generates tasks — lets user set/confirm priority for each before adding */
+function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
+  const [editedTasks, setEditedTasks] = useState(tasks);
+
+  const updateTask = (id, field, value) => {
+    setEditedTasks((prev) => prev.map((t) => t.id === id ? { ...t, [field]: value } : t));
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.7)' }}
+      onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="rounded-2xl w-full max-w-lg mx-4" style={{ background: '#0e0e10', border: '1px solid #27272B', boxShadow: '0 32px 80px rgba(0,0,0,0.7)', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 flex-shrink-0" style={{ borderBottom: '1px solid #1e2027' }}>
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
+              style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 12%, transparent)', color: 'var(--color-accent-purple)' }}>
+              <Sparkles size={15} />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">Review AI Tasks</h3>
+              <p className="text-[11px]" style={{ color: '#64748b' }}>
+                {editedTasks.length} task{editedTasks.length !== 1 ? 's' : ''} generated — set priority before adding
+              </p>
+            </div>
+          </div>
+          <button onClick={onCancel} style={{ color: '#64748b' }}><X size={15} /></button>
+        </div>
+
+        {/* Task list */}
+        <div className="overflow-y-auto flex-1 px-6 py-4 space-y-3">
+          {editedTasks.map((task) => {
+            const p = priorityConfig[task.priority];
+            return (
+              <div key={task.id} className="rounded-xl p-4" style={{ background: '#161619', border: '1px solid #27272B' }}>
+                <p className="text-sm text-white mb-3 leading-snug">{task.title}</p>
+                <div>
+                  <label className="text-[10px] uppercase font-bold tracking-wider block mb-1.5" style={{ color: '#475569' }}>Priority</label>
+                  <div className="flex gap-1.5">
+                    {['high', 'medium', 'low'].map((lvl) => {
+                      const cfg = priorityConfig[lvl];
+                      const active = task.priority === lvl;
+                      return (
+                        <button key={lvl} onClick={() => updateTask(task.id, 'priority', lvl)}
+                          className="flex-1 py-1.5 rounded-lg text-[10px] font-semibold transition-all"
+                          style={{
+                            background: active ? cfg.bg : 'transparent',
+                            color: active ? cfg.color : '#475569',
+                            border: `1px solid ${active ? cfg.color + '40' : '#27272B'}`,
+                          }}>
+                          {cfg.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Footer */}
+        <div className="flex gap-3 px-6 py-4 flex-shrink-0" style={{ borderTop: '1px solid #1e2027' }}>
+          <button onClick={onCancel} className="btn-secondary flex-1 justify-center">Discard</button>
+          <button onClick={() => onConfirm(editedTasks)}
+            className="btn-primary flex-1 justify-center flex items-center gap-2"
+            style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)', color: 'var(--color-accent-purple)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
+            <Check size={13} />Add {editedTasks.length} Task{editedTasks.length !== 1 ? 's' : ''}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Tasks() {
   const [columns, setColumns] = useState(() => buildColumns([]));
   const [addingTo, setAddingTo] = useState(null);
@@ -156,11 +272,15 @@ export default function Tasks() {
   const [showFilter, setShowFilter] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', priority: 'medium', colId: 'todo' });
+  const [viewMode, setViewMode] = useState('date'); // 'kanban' | 'date'
 
   // AI Prompt states
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [isListeningPrompt, setIsListeningPrompt] = useState(false);
+  const [promptHistory, setPromptHistory] = useState([]);
+  // AI priority picker: pending tasks waiting for user priority confirmation
+  const [aiPendingTasks, setAiPendingTasks] = useState(null); // null | { tasks: [], prompt: '' }
 
   const recognitionRef = useRef(null);
 
@@ -215,17 +335,12 @@ export default function Tasks() {
 
   // Fetch initial tasks
   useEffect(() => {
-    store.apiGet('http://localhost:5000/api/tasks', () => store.getTasks())
-      .then((data) => {
-        const mapped = data.map((t) => ({
-          id: t.id,
-          title: t.title,
-          priority: t.priority,
-          tags: t.tags || [],
-          assignee: t.assignee || 'JD',
-          colId: t.col_id || 'todo',
-        }));
-        setColumns(buildColumns(mapped));
+    store.apiPost('http://localhost:5000/api/tasks/sync', { tasks: [] })
+      .then(() => {
+        setColumns(buildColumns([]));
+      })
+      .catch(() => {
+        setColumns(buildColumns([]));
       });
   }, []);
 
@@ -240,12 +355,13 @@ export default function Tasks() {
   const doneTasks = columns.find((c) => c.id === 'done')?.tasks.length ?? 0;
 
   const addTask = async (colId, task) => {
-    setColumns((prev) => prev.map((c) => c.id === colId ? { ...c, tasks: [...c.tasks, task] } : c));
+    const taskWithTime = { ...task, createdAt: task.createdAt || new Date().toISOString() };
+    setColumns((prev) => prev.map((c) => c.id === colId ? { ...c, tasks: [...c.tasks, taskWithTime] } : c));
     setAddingTo(null);
 
     try {
       await store.apiPost('http://localhost:5000/api/tasks', {
-        ...task,
+        ...taskWithTime,
         colId,
       });
     } catch (err) {
@@ -287,7 +403,7 @@ export default function Tasks() {
 
   const addTaskFromModal = () => {
     if (!newTask.title.trim()) return;
-    const task = { id: `t${Date.now()}`, title: newTask.title.trim(), priority: newTask.priority, tags: [], assignee: 'JD' };
+    const task = { id: `t${Date.now()}`, title: newTask.title.trim(), priority: newTask.priority, tags: [], assignee: 'JD', createdAt: new Date().toISOString() };
     addTask(newTask.colId, task);
     setNewTask({ title: '', priority: 'medium', colId: 'todo' });
     setShowAddModal(false);
@@ -295,45 +411,37 @@ export default function Tasks() {
 
   const handleAiGenerate = async () => {
     if (!aiPrompt.trim()) return;
+    const currentPrompt = aiPrompt.trim();
     try {
       setAiLoading(true);
-      const result = await store.apiPost('http://localhost:5000/api/ai/generate-tasks', { prompt: aiPrompt });
-      
-      const newTasksList = [];
+      const result = await store.apiPost('http://localhost:5000/api/ai/generate-tasks', {
+        prompt: currentPrompt,
+        previousPrompts: promptHistory,
+      });
+
+      const now = new Date().toISOString();
       const timestamp = Date.now();
       let index = 0;
-      
+      const pendingTasks = [];
+
       const columnsList = ['todo', 'in-progress', 'done'];
       columnsList.forEach((col) => {
         const colTasks = result[col] || [];
         colTasks.forEach((task) => {
-          newTasksList.push({
+          pendingTasks.push({
             id: `t-ai-${timestamp}-${index++}`,
             title: task.title || 'AI Task',
-            priority: task.priority || 'medium',
-            tags: task.tags || [],
+            priority: task.priority || 'medium',  // AI suggested priority (user can override)
+            tags: [],
             assignee: 'JD',
-            colId: col === 'in-progress' ? 'in-progress' : col === 'done' ? 'done' : 'todo',
+            colId: col,
+            createdAt: now,
           });
         });
       });
 
-      setColumns((prev) => {
-        const next = prev.map((c) => {
-          const added = newTasksList.filter((t) => t.colId === c.id);
-          return {
-            ...c,
-            tasks: [...c.tasks, ...added],
-          };
-        });
-
-        const flat = flattenColumns(next);
-        store.apiPost('http://localhost:5000/api/tasks/sync', { tasks: flat })
-          .catch((err) => console.warn('Failed to sync AI tasks to DB:', err.message));
-          
-        return next;
-      });
-      
+      // Store as pending and open priority picker modal
+      setAiPendingTasks({ tasks: pendingTasks, prompt: currentPrompt });
       setAiPrompt('');
     } catch (err) {
       console.error('Failed to generate tasks via AI:', err);
@@ -341,6 +449,22 @@ export default function Tasks() {
     } finally {
       setAiLoading(false);
     }
+  };
+
+  /** Called when user confirms priorities in the modal */
+  const confirmAiTasks = (finalTasks) => {
+    setColumns((prev) => {
+      const next = prev.map((c) => {
+        const added = finalTasks.filter((t) => t.colId === c.id);
+        return added.length > 0 ? { ...c, tasks: [...c.tasks, ...added] } : c;
+      });
+      const flat = flattenColumns(next);
+      store.apiPost('http://localhost:5000/api/tasks/sync', { tasks: flat })
+        .catch((err) => console.warn('Failed to sync AI tasks to DB:', err.message));
+      return next;
+    });
+    setPromptHistory((prev) => [...prev, aiPendingTasks.prompt]);
+    setAiPendingTasks(null);
   };
 
   const filteredColumns = columns.map((c) => ({
@@ -352,25 +476,28 @@ export default function Tasks() {
     <div className="flex flex-col h-full">
       <TopBar title="Tasks" subtitle={`${doneTasks} of ${totalTasks} tasks completed`}
         actions={<>
-          <div className="relative">
-            <button className="btn-secondary flex items-center gap-2" onClick={() => setShowFilter((v) => !v)}>
-              Filter {filter !== 'All' && <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--color-cyan)' }} />}
+          {/* View mode toggle */}
+          <div className="flex items-center rounded-lg overflow-hidden" style={{ border: '1px solid #27272B' }}>
+            <button
+              onClick={() => setViewMode('kanban')}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs transition-all"
+              style={viewMode === 'kanban' ? { background: 'rgba(255,255,255,0.08)', color: '#e2e8f0' } : { color: '#475569' }}
+              title="Kanban View"
+            >
+              <Columns3 size={13} /><span>Board</span>
             </button>
-            {showFilter && (
-              <div className="absolute right-0 top-10 z-30 rounded-lg overflow-hidden shadow-2xl"
-                style={{ background: '#1a1a1e', border: '1px solid #27272B', minWidth: 130 }}>
-                {FILTERS.map((f) => (
-                  <button key={f} onClick={() => { setFilter(f); setShowFilter(false); }}
-                    className="w-full text-left px-3 py-2 text-xs transition-all flex items-center gap-2"
-                    style={{ color: filter === f ? 'var(--color-cyan)' : '#cbd5e1' }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
-                    {filter === f && <Check size={10} />}{f}
-                  </button>
-                ))}
-              </div>
-            )}
+            <button
+              onClick={() => setViewMode('date')}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs transition-all"
+              style={viewMode === 'date' ? { background: 'rgba(255,255,255,0.08)', color: '#e2e8f0' } : { color: '#475569' }}
+              title="Date View"
+            >
+              <LayoutList size={13} /><span>By Date</span>
+            </button>
           </div>
+
+
+
           <button className="btn-primary flex items-center gap-2" onClick={() => setShowAddModal(true)}>
             <Plus size={14} />Add Task
           </button>
@@ -389,7 +516,7 @@ export default function Tasks() {
             </div>
             <div>
               <h4 className="text-xs font-semibold text-white">AI Task Architect</h4>
-              <p className="text-[11px] text-[#64748b] mt-0.5 max-w-xl">Describe your project goal (e.g., "Implement JWT user authentication") to generate custom roadmap tasks across all columns.</p>
+              <p className="text-[11px] mt-0.5 max-w-xl" style={{ color: '#94a3b8' }}>Describe your project goal (e.g., "Implement JWT user authentication") to generate custom roadmap tasks across all columns.</p>
             </div>
           </div>
           <div className="flex gap-2 items-center w-full md:w-auto">
@@ -469,38 +596,126 @@ export default function Tasks() {
         </div>
       )}
 
-      <div className="flex-1 overflow-hidden p-8">
-        <div className="grid grid-cols-3 gap-4 h-full">
-          {filteredColumns.map((col) => (
-            <div key={col.id} className="flex flex-col overflow-hidden">
-              <div className="flex items-center gap-2 px-4 py-3 rounded-t-xl"
-                style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderBottom: 'none' }}>
-                <div className="w-2.5 h-2.5 rounded-full" style={{ background: col.color }} />
-                <span className="text-sm font-semibold text-white">{col.label}</span>
-                <span className="ml-auto badge" style={{ background: `color-mix(in srgb, ${col.color} 15%, transparent)`, color: col.color }}>{col.tasks.length}</span>
-              </div>
-              <div className="flex-1 overflow-y-auto p-3 space-y-2 rounded-b-xl"
-                style={{ background: '#000000', border: '1px solid var(--color-border)', borderTop: `2px solid ${col.color}`, minHeight: 0 }}>
-                {col.tasks.map((task) => (
-                  <TaskCard key={task.id} task={task} fromCol={col.id} columns={columns}
-                    onMove={moveTask} onDelete={deleteTask} />
-                ))}
-                {addingTo === col.id
-                  ? <AddTaskForm colId={col.id} onAdd={addTask} onCancel={() => setAddingTo(null)} />
-                  : (
-                    <button onClick={() => setAddingTo(col.id)}
-                      className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs transition-all cursor-pointer"
-                      style={{ color: '#475569' }}
-                      onMouseEnter={(e) => { e.currentTarget.style.color = col.color; e.currentTarget.style.background = `color-mix(in srgb, ${col.color} 8%, transparent)`; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; e.currentTarget.style.background = ''; }}>
-                      <Plus size={12} />Add task
-                    </button>
-                  )}
-              </div>
+      {/* AI Priority Picker Modal */}
+      {aiPendingTasks && (
+        <AIPriorityModal
+          tasks={aiPendingTasks.tasks}
+          columns={DEFAULT_COLUMNS}
+          onConfirm={confirmAiTasks}
+          onCancel={() => setAiPendingTasks(null)}
+        />
+      )}
+
+      {/* Main content: Kanban or Date view */}
+      {viewMode === 'date' ? (
+        <div className="flex-1 overflow-y-auto px-8 py-6 space-y-6">
+          {buildDateGroups(columns).length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-40" style={{ color: '#475569' }}>
+              <LayoutList size={28} className="mb-2 opacity-40" />
+              <p className="text-sm">No tasks yet. Add tasks to see them grouped by date.</p>
             </div>
-          ))}
+          ) : (
+            buildDateGroups(columns)
+              .filter((g) => filter === 'All' || g.tasks.some((t) => t.priority === filter.toLowerCase()))
+              .map((group) => {
+                const visibleTasks = filter === 'All' ? group.tasks : group.tasks.filter((t) => t.priority === filter.toLowerCase());
+                return (
+                  <div key={group.dateLabel}>
+                    {/* Date row header */}
+                    <div className="flex items-center gap-3 mb-3">
+                      <span className="text-xs font-bold tracking-wide" style={{ color: 'var(--color-accent-cyan)' }}>
+                        {group.dateLabel}
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'rgba(99,179,237,0.1)', color: 'var(--color-accent-cyan)', border: '1px solid rgba(99,179,237,0.2)' }}>
+                        {visibleTasks.length} task{visibleTasks.length !== 1 ? 's' : ''}
+                      </span>
+                      <div className="flex-1 h-px" style={{ background: '#1e2027' }} />
+                    </div>
+
+                    {/* Horizontal scrollable task chips row */}
+                    <div className="flex gap-3 overflow-x-auto pb-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#27272B transparent' }}>
+                      {visibleTasks.map((task, idx) => {
+                        const p = priorityConfig[task.priority];
+                        const colConfig = DEFAULT_COLUMNS.find((c) => c.id === task.colId);
+                        return (
+                          <div
+                            key={task.id}
+                            className="flex-shrink-0 flex flex-col gap-1.5 rounded-xl p-3"
+                            style={{
+                              minWidth: 180,
+                              maxWidth: 220,
+                              background: '#0e0e10',
+                              border: `1px solid #27272B`,
+                              borderTop: `2px solid ${p.color}`,
+                            }}
+                          >
+                            {/* Time label */}
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-mono" style={{ color: 'var(--color-accent-cyan)', letterSpacing: '0.04em' }}>
+                                {formatTime(task.createdAt)}
+                              </span>
+                              {idx < visibleTasks.length - 1 && (
+                                <span className="text-[10px]" style={{ color: '#27272B' }}>—</span>
+                              )}
+                            </div>
+
+                            {/* Title */}
+                            <p className="text-xs text-white leading-snug line-clamp-2">{task.title}</p>
+
+                            {/* Status + priority row */}
+                            <div className="flex items-center gap-1.5 flex-wrap mt-auto">
+                              <span className="text-[9px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: p.bg, color: p.color }}>
+                                {p.label}
+                              </span>
+                              {colConfig && (
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: `color-mix(in srgb, ${colConfig.color} 10%, transparent)`, color: colConfig.color }}>
+                                  {colConfig.label}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })
+          )}
         </div>
-      </div>
+      ) : (
+        <div className="flex-1 overflow-hidden p-8">
+          <div className="grid grid-cols-3 gap-4 h-full">
+            {filteredColumns.map((col) => (
+              <div key={col.id} className="flex flex-col overflow-hidden">
+                <div className="flex items-center gap-2 px-4 py-3 rounded-t-xl"
+                  style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderBottom: 'none' }}>
+                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: col.color }} />
+                  <span className="text-sm font-semibold text-white">{col.label}</span>
+                  <span className="ml-auto badge" style={{ background: `color-mix(in srgb, ${col.color} 15%, transparent)`, color: col.color }}>{col.tasks.length}</span>
+                </div>
+                <div className="flex-1 overflow-y-auto p-3 space-y-2 rounded-b-xl"
+                  style={{ background: '#000000', border: '1px solid var(--color-border)', borderTop: `2px solid ${col.color}`, minHeight: 0 }}>
+                  {col.tasks.map((task) => (
+                    <TaskCard key={task.id} task={task} fromCol={col.id} columns={columns}
+                      onMove={moveTask} onDelete={deleteTask} />
+                  ))}
+                  {addingTo === col.id
+                    ? <AddTaskForm colId={col.id} onAdd={addTask} onCancel={() => setAddingTo(null)} />
+                    : (
+                      <button onClick={() => setAddingTo(col.id)}
+                        className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs transition-all cursor-pointer"
+                        style={{ color: '#475569' }}
+                        onMouseEnter={(e) => { e.currentTarget.style.color = col.color; e.currentTarget.style.background = `color-mix(in srgb, ${col.color} 8%, transparent)`; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; e.currentTarget.style.background = ''; }}>
+                        <Plus size={12} />Add task
+                      </button>
+                    )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

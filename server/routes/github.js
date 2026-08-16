@@ -1,5 +1,15 @@
 import express from 'express';
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Resolve log file path relative to this file, regardless of OS
+const LOG_FILE = path.join(__dirname, '..', 'logs', 'debug.log');
+const DEBUG = process.env.DEBUG === 'true';
+
 const router = express.Router();
 
 // Helper to make authenticated GitHub requests
@@ -131,24 +141,28 @@ router.get('/dashboard', async (req, res) => {
     let commitsToday = 0;
     const todayStr = new Date().toISOString().split('T')[0];
 
-    try {
-      const debugData = {
-        timestamp: new Date().toISOString(),
-        username,
-        reposCount: repos.length,
-        userEventsCount: userEvents.length,
-        repoEventsListsLengths: repoEventsLists.map(l => l.length),
-        totalEventsCombined: allEvents.length,
-        uniqueEventsCount: events.length,
-        first5Events: events.slice(0, 5).map(e => ({
-          id: e.id, type: e.type, repo: e.repo?.name,
-          actor: e.actor?.login, created_at: e.created_at
-        })),
-        todayStr
-      };
-      fs.writeFileSync('d:/my/project/Devflow/server/debug_log.txt', JSON.stringify(debugData, null, 2));
-    } catch (fsErr) {
-      console.error('Failed to write debug log:', fsErr.message);
+    // Only write debug log when DEBUG=true is set in .env
+    if (DEBUG) {
+      try {
+        const debugData = {
+          timestamp: new Date().toISOString(),
+          username,
+          reposCount: repos.length,
+          userEventsCount: userEvents.length,
+          repoEventsListsLengths: repoEventsLists.map(l => l.length),
+          totalEventsCombined: allEvents.length,
+          uniqueEventsCount: events.length,
+          first5Events: events.slice(0, 5).map(e => ({
+            id: e.id, type: e.type, repo: e.repo?.name,
+            actor: e.actor?.login, created_at: e.created_at
+          })),
+          todayStr
+        };
+        fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+        fs.appendFileSync(LOG_FILE, JSON.stringify(debugData, null, 2) + '\n---\n');
+      } catch (fsErr) {
+        console.error('Failed to write debug log:', fsErr.message);
+      }
     }
 
     // Filter commits pushed today
