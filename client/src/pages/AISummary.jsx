@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw } from 'lucide-react';
+import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import axios from 'axios';
 import { supabase } from '../supabase';
 import { store } from '../store';
+import OpenRouterKeyModal from '../components/OpenRouterKeyModal';
+import { API_BASE_URL } from '../config';
 
 function TrendIcon({ trend }) {
   if (trend === 'up') return <TrendingUp size={13} style={{ color: 'var(--color-accent-green)' }} />;
@@ -16,15 +18,30 @@ export default function AISummary() {
   const [dbData, setDbData] = useState(null);
   const [heatmapGrid, setHeatmapGrid] = useState([]);
   const [tokenMissing, setTokenMissing] = useState(false);
+  const [openrouterKeyMissing, setOpenrouterKeyMissing] = useState(false);
+  const [showKeyModal, setShowKeyModal] = useState(false);
 
   // Load AI summary from local storage if available
   const [aiSummary, setAiSummary] = useState(() => localStorage.getItem('devflow_ai_summary') || '');
 
-  // Load tasks and habits
-  const [tasks] = useState(() => store.getTasks());
-  const [habits] = useState(() => store.getHabits());
+  // Load tasks and habits dynamically
+  const [tasks, setTasks] = useState(() => store.getTasks());
+  const [habits, setHabits] = useState(() => store.getHabits());
 
   const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
+
+  // Listen for real-time task and habit updates across pages/tabs
+  useEffect(() => {
+    const onStorage = (e) => {
+      setTasks(store.getTasks());
+      setHabits(store.getHabits());
+      if (!e || e.key === 'devflow_ai_summary') {
+        setAiSummary(localStorage.getItem('devflow_ai_summary') || '');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // ---- Auth token helper ----
   const getProviderToken = useCallback(async () => {
@@ -45,20 +62,31 @@ export default function AISummary() {
       }
 
       // Fetch stats
-      const statsRes = await axios.get('http://localhost:5000/api/github/dashboard', {
+      const statsRes = await axios.get(`${API_BASE_URL}/api/github/dashboard`, {
         headers: { 'x-provider-token': token }
       });
       setDbData(statsRes.data);
 
       // Fetch heatmap
-      const heatmapRes = await axios.get('http://localhost:5000/api/github/heatmap', {
+      const heatmapRes = await axios.get(`${API_BASE_URL}/api/github/heatmap`, {
         headers: { 'x-provider-token': token }
       });
       setHeatmapGrid(heatmapRes.data.grid || []);
 
+      // Fetch synced tasks and habits
+      try {
+        const fetchedTasks = await store.apiGet('/api/tasks', () => store.getTasks());
+        if (Array.isArray(fetchedTasks)) setTasks(fetchedTasks);
+        
+        const fetchedHabits = await store.apiGet('/api/habits', () => store.getHabits());
+        if (Array.isArray(fetchedHabits)) setHabits(fetchedHabits);
+      } catch (syncErr) {
+        console.warn('Task/habit sync fallback in AISummary:', syncErr.message);
+      }
+
       // Fetch settings to retrieve persisted summary
       try {
-        const settingsRes = await store.apiGet('http://localhost:5000/api/settings', () => ({}));
+        const settingsRes = await store.apiGet('/api/settings', () => ({}));
         if (settingsRes && settingsRes.ai_summary) {
           setAiSummary(settingsRes.ai_summary);
         }
@@ -81,6 +109,8 @@ export default function AISummary() {
   const handleRegenerate = async () => {
     try {
       setLoading(true);
+      setOpenrouterKeyMissing(false);
+
       const token = await getProviderToken();
       if (!token) {
         setTokenMissing(true);
@@ -93,7 +123,7 @@ export default function AISummary() {
       let currentGrid = heatmapGrid;
 
       if (!currentDb) {
-        const statsRes = await axios.get('http://localhost:5000/api/github/dashboard', {
+        const statsRes = await axios.get(`${API_BASE_URL}/api/github/dashboard`, {
           headers: { 'x-provider-token': token }
         });
         currentDb = statsRes.data;
@@ -101,14 +131,14 @@ export default function AISummary() {
       }
 
       if (currentGrid.length === 0) {
-        const heatmapRes = await axios.get('http://localhost:5000/api/github/heatmap', {
+        const heatmapRes = await axios.get(`${API_BASE_URL}/api/github/heatmap`, {
           headers: { 'x-provider-token': token }
         });
         currentGrid = heatmapRes.data.grid || [];
         setHeatmapGrid(currentGrid);
       }
 
-      const res = await store.apiPost('http://localhost:5000/api/ai/summary', {
+      const res = await store.apiPost('/api/ai/summary', {
         activity: currentDb?.activity || [],
         stats: currentDb?.stats || {},
         heatmapGrid: currentGrid || [],
@@ -120,7 +150,12 @@ export default function AISummary() {
       localStorage.setItem('devflow_ai_summary', text);
     } catch (err) {
       console.error('Failed to regenerate AI summary:', err);
-      setAiSummary('Failed to generate real-time AI summary. Please check backend connection.');
+      if (err.response?.data?.error === 'OPENROUTER_KEY_REQUIRED' || !store.getOpenRouterKey()) {
+        setOpenrouterKeyMissing(true);
+        setShowKeyModal(true);
+      } else {
+        setAiSummary('Failed to generate real-time AI summary. Please check backend connection.');
+      }
     } finally {
       setLoading(false);
     }
@@ -215,6 +250,26 @@ export default function AISummary() {
       />
 
       <div className="flex-1 overflow-y-auto p-8 space-y-6">
+        {openrouterKeyMissing && (
+          <div className="card flex items-center justify-between p-4 border border-[#4FC3F7]/30 bg-[#4FC3F7]/5 rounded-xl text-xs text-[#e2e8f0]">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-[#4FC3F7]/20 flex items-center justify-center text-[#4FC3F7]">
+                <KeyRound size={16} />
+              </div>
+              <div>
+                <p className="font-semibold text-white">OpenRouter API Key Required</p>
+                <p className="text-[#94a3b8]">Configure your OpenRouter API key to activate AI analysis and automatic insight summaries.</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowKeyModal(true)}
+              className="px-3 py-2 rounded-lg bg-[#4FC3F7] text-black font-semibold hover:opacity-95 transition-all text-xs cursor-pointer flex-shrink-0"
+            >
+              Configure API Key
+            </button>
+          </div>
+        )}
+
         {tokenMissing && (
           <div className="card text-center py-10 border border-[#FFAB40]/20 bg-[#FFAB40]/5 rounded-xl">
             <p className="text-sm font-semibold text-white mb-2">GitHub integration token missing</p>
@@ -366,6 +421,12 @@ export default function AISummary() {
           </div>
         </div>
       </div>
+
+      <OpenRouterKeyModal
+        isOpen={showKeyModal}
+        onClose={() => setShowKeyModal(false)}
+        onSaveSuccess={() => handleRegenerate()}
+      />
     </div>
   );
 }

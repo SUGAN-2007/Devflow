@@ -16,7 +16,7 @@ router.get('/', authMiddleware, async (req, res) => {
     res.json(data || []);
   } catch (err) {
     console.error('Error fetching habits:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -36,7 +36,7 @@ router.post('/', authMiddleware, async (req, res) => {
     res.status(201).json(data);
   } catch (err) {
     console.error('Error creating habit:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -57,7 +57,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     res.json(data);
   } catch (err) {
     console.error('Error updating habit:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -75,7 +75,7 @@ router.delete('/:id', authMiddleware, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('Error deleting habit:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -113,7 +113,7 @@ router.post('/sync', authMiddleware, async (req, res) => {
     res.json([]);
   } catch (err) {
     console.error('Error syncing habits:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 

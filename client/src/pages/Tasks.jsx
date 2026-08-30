@@ -335,7 +335,7 @@ export default function Tasks() {
 
   // Fetch initial tasks
   useEffect(() => {
-    store.apiPost('http://localhost:5000/api/tasks/sync', { tasks: [] })
+    store.apiPost('/api/tasks/sync', { tasks: [] })
       .then(() => {
         setColumns(buildColumns([]));
       })
@@ -360,7 +360,7 @@ export default function Tasks() {
     setAddingTo(null);
 
     try {
-      await store.apiPost('http://localhost:5000/api/tasks', {
+      await store.apiPost('/api/tasks', {
         ...taskWithTime,
         colId,
       });
@@ -382,7 +382,7 @@ export default function Tasks() {
       const updatedCols = next.map((c) => c.id === toId && moved ? { ...c, tasks: [...c.tasks, { ...moved, colId: toId }] } : c);
       
       if (moved) {
-        store.apiPut(`http://localhost:5000/api/tasks/${taskId}`, {
+        store.apiPut(`/api/tasks/${taskId}`, {
           ...moved,
           colId: toId,
         }).catch((err) => console.warn('Failed to move task in DB:', err.message));
@@ -395,7 +395,7 @@ export default function Tasks() {
   const deleteTask = async (taskId, colId) => {
     setColumns((prev) => prev.map((c) => c.id === colId ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) } : c));
     try {
-      await store.apiDelete(`http://localhost:5000/api/tasks/${taskId}`);
+      await store.apiDelete(`/api/tasks/${taskId}`);
     } catch (err) {
       console.warn('Failed to delete task from DB:', err.message);
     }
@@ -414,7 +414,7 @@ export default function Tasks() {
     const currentPrompt = aiPrompt.trim();
     try {
       setAiLoading(true);
-      const result = await store.apiPost('http://localhost:5000/api/ai/generate-tasks', {
+      const result = await store.apiPost('/api/ai/generate-tasks', {
         prompt: currentPrompt,
         previousPrompts: promptHistory,
       });
@@ -459,7 +459,7 @@ export default function Tasks() {
         return added.length > 0 ? { ...c, tasks: [...c.tasks, ...added] } : c;
       });
       const flat = flattenColumns(next);
-      store.apiPost('http://localhost:5000/api/tasks/sync', { tasks: flat })
+      store.apiPost('/api/tasks/sync', { tasks: flat })
         .catch((err) => console.warn('Failed to sync AI tasks to DB:', err.message));
       return next;
     });

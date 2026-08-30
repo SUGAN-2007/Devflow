@@ -136,17 +136,23 @@ function ProgressBar({ pct, color = T.cy, height = 4 }) {
   );
 }
 
-function CheckCell({ done, color, onClick, isToday }) {
-  const Tag = onClick ? 'button' : 'div';
+function CheckCell({ done, color, onClick, isToday, disabled }) {
+  const isDisabled = disabled !== undefined ? disabled : !isToday;
+  const Tag = onClick && !isDisabled ? 'button' : 'div';
   return (
-    <Tag onClick={onClick} style={{
-      width: 22, height: 22, borderRadius: 5, flexShrink: 0,
-      border: `1.5px solid ${done ? color : isToday ? `color-mix(in srgb, ${color} 38%, transparent)` : T.br}`,
-      background: done ? `color-mix(in srgb, ${color} 13%, transparent)` : "transparent",
-      cursor: onClick ? "pointer" : "default",
-      display: "flex", alignItems: "center", justifyContent: "center",
-      transition: "all .15s ease",
-    }}>
+    <Tag 
+      onClick={!isDisabled ? onClick : undefined} 
+      title={isDisabled ? "Only today's habits can be edited" : undefined}
+      style={{
+        width: 22, height: 22, borderRadius: 5, flexShrink: 0,
+        border: `1.5px solid ${done ? color : isToday ? `color-mix(in srgb, ${color} 38%, transparent)` : T.br}`,
+        background: done ? `color-mix(in srgb, ${color} 13%, transparent)` : "transparent",
+        cursor: !isDisabled ? "pointer" : "not-allowed",
+        opacity: isDisabled ? 0.35 : 1,
+        display: "flex", alignItems: "center", justifyContent: "center",
+        transition: "all .15s ease",
+      }}
+    >
       {done && <span style={{ color, fontSize: 12, lineHeight: 1, fontWeight: 700 }}>✓</span>}
     </Tag>
   );
@@ -268,7 +274,7 @@ function WeekOverview({ habits, logs, toggleLog, anchor, setAnchor }) {
                       const hoverText = `${h.name}${tVal ? ` (Target: ${tVal})` : ""} - ${freqLabel}`;
                       return (
                         <td key={h.id} style={{ textAlign: "center", padding: "8px 3px" }} title={hoverText}>
-                          <CheckCell done={!!dayLog[h.id]} color={h.color} isToday={isToday}
+                          <CheckCell done={!!dayLog[h.id]} color={h.color} isToday={isToday} disabled={!isToday}
                             onClick={() => toggleLog(key, h.id)} />
                         </td>
                       );
@@ -504,7 +510,7 @@ function FullMonthOverview({ habits, logs, toggleLog, monthYear }) {
                     const hoverText = `${h.name}${tVal ? ` (Target: ${tVal})` : ""} - ${freqLabel}`;
                     return (
                       <td key={h.id} style={{ textAlign: "center", padding: "6px 3px" }} title={hoverText}>
-                        <CheckCell done={!!dayLog[h.id]} color={h.color} isToday={isToday} onClick={() => toggleLog(key, h.id)} />
+                        <CheckCell done={!!dayLog[h.id]} color={h.color} isToday={isToday} disabled={!isToday} onClick={() => toggleLog(key, h.id)} />
                       </td>
                     );
                   })}
@@ -668,8 +674,8 @@ export default function HabitTracker2() {
     const localLogs = localStorage.getItem("gl_logs2");
 
     Promise.all([
-      store.apiGet('http://localhost:5000/api/habits', () => store.getHabits()),
-      store.apiGet('http://localhost:5000/api/settings', () => ({}))
+      store.apiGet('/api/habits', () => store.getHabits()),
+      store.apiGet('/api/settings', () => ({}))
     ]).then(([habitsData, settingsData]) => {
       const serverLogs = settingsData?.habit_logs || {};
       const isInitialized = serverLogs._initialized || localStorage.getItem("gl_habits_initialized") === "true";
@@ -703,13 +709,13 @@ export default function HabitTracker2() {
           localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
           localStorage.setItem("gl_habits_initialized", "true");
 
-          store.apiPost('http://localhost:5000/api/habits/sync', { habits: DEFAULT_HABITS })
+          store.apiPost('/api/habits/sync', { habits: DEFAULT_HABITS })
             .catch(err => console.warn('Failed to sync initial habits:', err.message));
 
           const newLogs = { ...serverLogs, _initialized: true };
           setLogs(newLogs);
           localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
-          store.apiPost('http://localhost:5000/api/settings', { habitLogs: newLogs })
+          store.apiPost('/api/settings', { habitLogs: newLogs })
             .catch(err => console.warn('Failed to save settings initialization:', err.message));
         }
       }
@@ -720,13 +726,14 @@ export default function HabitTracker2() {
   const saveLogsToDb = async (newLogs) => {
     try {
       localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
-      await store.apiPost('http://localhost:5000/api/settings', { habitLogs: newLogs });
+      await store.apiPost('/api/settings', { habitLogs: newLogs });
     } catch (err) {
       console.warn('Failed to save habit logs to DB settings:', err.message);
     }
   };
 
   const toggleLog = (key, habitId) => {
+    if (key !== getTodayKey()) return;
     const updatedLogs = { ...logs, [key]: { ...(logs[key] || {}), [habitId]: !(logs[key]?.[habitId]) } };
     setLogs(updatedLogs);
     saveLogsToDb(updatedLogs);
@@ -737,7 +744,7 @@ export default function HabitTracker2() {
     setHabits(updated);
     try {
       localStorage.setItem("gl_habits2", JSON.stringify(updated));
-      await store.apiPost('http://localhost:5000/api/habits', h);
+      await store.apiPost('/api/habits', h);
     } catch (err) {
       console.warn('Failed to save habit to DB:', err.message);
     }
@@ -748,7 +755,7 @@ export default function HabitTracker2() {
     setHabits(updated);
     try {
       localStorage.setItem("gl_habits2", JSON.stringify(updated));
-      await store.apiDelete(`http://localhost:5000/api/habits/${id}`);
+      await store.apiDelete(`/api/habits/${id}`);
     } catch (err) {
       console.warn('Failed to delete habit from DB:', err.message);
     }
@@ -762,8 +769,8 @@ export default function HabitTracker2() {
       localStorage.setItem("gl_logs2", JSON.stringify(clearedLogs));
       localStorage.setItem("gl_habits2", JSON.stringify([]));
       localStorage.setItem("gl_habits_initialized", "true");
-      await store.apiPost('http://localhost:5000/api/settings', { habitLogs: clearedLogs });
-      await store.apiPost('http://localhost:5000/api/habits/sync', { habits: [] });
+      await store.apiPost('/api/settings', { habitLogs: clearedLogs });
+      await store.apiPost('/api/habits/sync', { habits: [] });
     } catch (err) {
       console.warn('Failed to reset habits/logs in DB:', err.message);
     }
@@ -774,7 +781,7 @@ export default function HabitTracker2() {
     try {
       localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
       localStorage.setItem("gl_habits_initialized", "true");
-      await store.apiPost('http://localhost:5000/api/habits/sync', { habits: DEFAULT_HABITS });
+      await store.apiPost('/api/habits/sync', { habits: DEFAULT_HABITS });
     } catch (err) {
       console.warn('Failed to load default templates in DB:', err.message);
     }
@@ -790,6 +797,41 @@ export default function HabitTracker2() {
     const updatedLogs = { ...logs, [k]: { ...currentTodayLog, ...updatedTodayLog } };
     setLogs(updatedLogs);
     saveLogsToDb(updatedLogs);
+  };
+
+  const [sendingHabitReminder, setSendingHabitReminder] = useState(false);
+  const [habitToast, setHabitToast] = useState(null);
+
+  const handleSendHabitReminder = async () => {
+    setSendingHabitReminder(true);
+    try {
+      const k = getTodayKey();
+      const todayLog = logs[k] || {};
+      const habitsStatus = habits.map(h => ({
+        name: h.name,
+        emoji: h.emoji || '⭐',
+        done: !!todayLog[h.id]
+      }));
+      const completedCount = habitsStatus.filter(h => h.done).length;
+
+      const res = await store.apiPost('/api/email/send-habit-reminder', {
+        recipientEmail: 'sugan.nerd@gmail.com',
+        habits: habitsStatus,
+        completedCount,
+        totalCount: habits.length
+      });
+
+      if (res.success) {
+        setHabitToast('Daily habit reminder email sent to sugan.nerd@gmail.com!');
+        setTimeout(() => setHabitToast(null), 4000);
+      }
+    } catch (err) {
+      console.error('Failed to send habit reminder email:', err);
+      setHabitToast('Failed to send habit reminder.');
+      setTimeout(() => setHabitToast(null), 4000);
+    } finally {
+      setSendingHabitReminder(false);
+    }
   };
 
   const navItems = [
@@ -808,6 +850,16 @@ export default function HabitTracker2() {
         subtitle={`${habits.length} active habits · Track. Measure. Improve.`}
         actions={
           <div style={{ display: "flex", gap: 8 }}>
+            <button 
+              onClick={handleSendHabitReminder} 
+              disabled={sendingHabitReminder}
+              className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5" 
+              style={{ background: 'rgba(79,195,247,0.15)', color: T.cy, border: `1px solid ${T.cy}40`, cursor: 'pointer' }}
+              title="Send daily habit fill reminder to sugan.nerd@gmail.com"
+            >
+              <Zap size={13} className={sendingHabitReminder ? 'animate-spin' : ''} />
+              <span>{sendingHabitReminder ? 'Sending...' : 'Email Reminder'}</span>
+            </button>
             <button onClick={handleMarkAllToday} className="btn-primary text-xs px-3 py-1.5" style={{ background: T.gn, color: T.bg }}>
               ✓ Mark All Today
             </button>
@@ -818,6 +870,15 @@ export default function HabitTracker2() {
           </div>
         }
       />
+
+      {habitToast && (
+        <div className="px-8 pt-3">
+          <div className="px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 font-medium bg-[#4FC3F7]/15 border border-[#4FC3F7]/30 text-[#4FC3F7]">
+            <Zap size={14} />
+            <span>{habitToast}</span>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto p-8 space-y-6">
         {/* Sub Navigation */}

@@ -1,6 +1,7 @@
 import express from 'express';
 import { supabase } from '../supabase.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
+import { sendCalendarEventNotification } from '../services/emailService.js';
 
 const router = express.Router();
 
@@ -16,7 +17,7 @@ router.get('/', authMiddleware, async (req, res) => {
     res.json(data || []);
   } catch (err) {
     console.error('Error fetching events:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -36,10 +37,34 @@ router.post('/', authMiddleware, async (req, res) => {
       .single();
       
     if (error) throw error;
+
+    // Send email notification via Brevo if enabled in user settings
+    try {
+      const { data: userSettings } = await supabase
+        .from('settings')
+        .select('email_notifications')
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+
+      const notifPrefs = userSettings?.email_notifications || {};
+      const masterEnabled = notifPrefs.masterEnabled !== false;
+      const calendarEnabled = notifPrefs.calendarEmail !== false;
+      const targetEmail = notifPrefs.targetEmail || req.user?.email || 'sugan.nerd@gmail.com';
+
+      if (masterEnabled && calendarEnabled) {
+        sendCalendarEventNotification(data, targetEmail)
+          .catch(e => console.warn('Failed to send calendar email notification:', e.message));
+      }
+    } catch (prefErr) {
+      // Default to sending if settings lookup fails
+      sendCalendarEventNotification(data, req.user?.email || 'sugan.nerd@gmail.com')
+        .catch(e => console.warn('Failed to send calendar email notification:', e.message));
+    }
+
     res.status(201).json(data);
   } catch (err) {
     console.error('Error creating event:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -63,7 +88,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     res.json(data);
   } catch (err) {
     console.error('Error updating event:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -81,7 +106,7 @@ router.delete('/:id', authMiddleware, async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error('Error deleting event:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 

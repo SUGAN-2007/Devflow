@@ -19,11 +19,16 @@ async function githubFetch(url, token) {
     headers: {
       'Authorization': `Bearer ${token}`,
       'Accept': 'application/vnd.github.v3+json',
-      'User-Agent': 'DevFlow-App'
+      'User-Agent': 'GitLytics-App'
     }
   });
   if (!res.ok) {
     const err = await res.text();
+    if (res.status === 403 || res.status === 429) {
+      const resetTime = res.headers.get('x-ratelimit-reset');
+      const resetDate = resetTime ? new Date(parseInt(resetTime, 10) * 1000).toLocaleTimeString() : 'shortly';
+      throw new Error(`GitHub API rate limit reached. Resets at ${resetDate}.`);
+    }
     throw new Error(`GitHub API error: ${res.status} - ${err}`);
   }
   return res.json();
@@ -46,7 +51,7 @@ router.get('/profile', async (req, res) => {
     });
   } catch (err) {
     console.error('Error fetching GitHub profile:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -69,7 +74,7 @@ router.get('/repos', async (req, res) => {
     res.json(formatted);
   } catch (err) {
     console.error('Error fetching GitHub repos:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -96,7 +101,7 @@ router.get('/commits', async (req, res) => {
     res.json(formatted);
   } catch (err) {
     console.error(`Error fetching commits for ${repoFullName}:`, err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -229,7 +234,7 @@ router.get('/dashboard', async (req, res) => {
     });
   } catch (err) {
     console.error('Error fetching dashboard stats:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -296,7 +301,7 @@ router.get('/heatmap', async (req, res) => {
     res.json({ grid, username });
   } catch (err) {
     console.error('Error fetching heatmap data:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 

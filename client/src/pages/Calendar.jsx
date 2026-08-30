@@ -12,7 +12,10 @@ import {
   CheckSquare, 
   X, 
   AlertCircle, 
-  RefreshCw 
+  RefreshCw,
+  Edit3,
+  Sun,
+  FileText
 } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { store } from '../store';
@@ -53,6 +56,7 @@ export default function Calendar() {
   // Manual Add Modal states
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedDateStr, setSelectedDateStr] = useState('');
+  const [isAllDay, setIsAllDay] = useState(false);
   const [newEvent, setNewEvent] = useState({
     title: '',
     description: '',
@@ -65,11 +69,22 @@ export default function Calendar() {
   const [selectedColor, setSelectedColor] = useState('#4FC3F7');
   const [modalMode, setModalMode] = useState('add'); // 'list', 'add', 'edit'
 
+  // AI Review & Confirmation Modal states
+  const [showAiReviewModal, setShowAiReviewModal] = useState(false);
+  const [aiReviewEvents, setAiReviewEvents] = useState([]);
+  const [aiReviewTasks, setAiReviewTasks] = useState([]);
+
   const startEditing = (event, e) => {
     if (e) e.stopPropagation();
     setEditingEvent(event);
     
     let st = event.start_time || '';
+    let isAllDayEv = false;
+    if (st.toLowerCase() === 'all day' || (!st && !event.end_time)) {
+      isAllDayEv = true;
+      st = '';
+    }
+
     let stAmPm = 'AM';
     if (/\bpm\b/i.test(st)) {
       stAmPm = 'PM';
@@ -96,6 +111,7 @@ export default function Calendar() {
       start_time: st,
       end_time: et,
     });
+    setIsAllDay(isAllDayEv);
     setStartTimeAmPm(stAmPm);
     setEndTimeAmPm(etAmPm);
     setSelectedColor(eventColor);
@@ -110,8 +126,8 @@ export default function Calendar() {
   const fetchCalendarData = async () => {
     setLoading(true);
     try {
-      const fetchedEvents = await store.apiGet('http://localhost:5000/api/calendar', () => []);
-      const fetchedTasks = await store.apiGet('http://localhost:5000/api/tasks', () => []);
+      const fetchedEvents = await store.apiGet('/api/calendar', () => []);
+      const fetchedTasks = await store.apiGet('/api/tasks', () => []);
       setEvents(fetchedEvents);
       setTasks(fetchedTasks);
     } catch (err) {
@@ -172,6 +188,14 @@ export default function Calendar() {
     recognition.start();
   };
 
+  // Toast state
+  const [toastMsg, setToastMsg] = useState(null);
+
+  const showToast = (text, type = 'success') => {
+    setToastMsg({ text, type });
+    setTimeout(() => setToastMsg(null), 4000);
+  };
+
   const handleAiGenerate = async () => {
     if (!aiPrompt.trim()) return;
     setAiLoading(true);
@@ -181,30 +205,112 @@ export default function Calendar() {
     const dd = String(localDate.getDate()).padStart(2, '0');
     const todayStr = `${yyyy}-${mm}-${dd}`;
     try {
-      const res = await store.apiPost('http://localhost:5000/api/ai/generate-events', {
+      const res = await store.apiPost('/api/ai/generate-events', {
         prompt: aiPrompt,
         currentDate: todayStr
       });
 
-      // Insert parsed events
-      if (res.events && res.events.length > 0) {
-        for (const ev of res.events) {
-          await store.apiPost('http://localhost:5000/api/calendar', ev);
-        }
-      }
+      const parsedEvents = (res.events || []).map((ev, idx) => {
+        const isAllDayEv = !ev.start_time || ev.start_time.toLowerCase() === 'all day';
+        let st = ev.start_time && ev.start_time.toLowerCase() !== 'all day' ? ev.start_time : '';
+        let stAmPm = 'AM';
+        if (/\bpm\b/i.test(st)) stAmPm = 'PM';
+        st = st.replace(/\b(am|pm)\b/i, '').trim();
 
-      // Insert parsed tasks
-      if (res.tasks && res.tasks.length > 0) {
-        for (const t of res.tasks) {
-          await store.apiPost('http://localhost:5000/api/tasks', t);
-        }
-      }
+        let et = ev.end_time || '';
+        let etAmPm = 'PM';
+        if (/\bam\b/i.test(et)) etAmPm = 'AM';
+        et = et.replace(/\b(am|pm)\b/i, '').trim();
 
-      setAiPrompt('');
-      fetchCalendarData();
+        return {
+          id: `ai-ev-${Date.now()}-${idx}`,
+          title: ev.title || 'Event',
+          description: ev.description || '',
+          event_date: ev.event_date || todayStr,
+          isAllDay: isAllDayEv,
+          start_time: st,
+          startTimeAmPm: stAmPm,
+          end_time: et,
+          endTimeAmPm: etAmPm,
+          color: '#4FC3F7',
+        };
+      });
+
+      const parsedTasks = (res.tasks || []).map((t, idx) => ({
+        id: `ai-task-${Date.now()}-${idx}`,
+        title: t.title || 'Task',
+        due_date: t.due_date || todayStr,
+        priority: t.priority || 'medium',
+        tags: t.tags || ['general']
+      }));
+
+      if (parsedEvents.length > 0 || parsedTasks.length > 0) {
+        setAiReviewEvents(parsedEvents);
+        setAiReviewTasks(parsedTasks);
+        setShowAiReviewModal(true);
+      } else {
+        showToast('No events or tasks parsed. Try including details like date or time.', 'error');
+      }
     } catch (err) {
       console.error('Failed to generate events via AI:', err);
-      alert('AI scheduler failed. Verify your OpenRouter config.');
+      showToast('AI scheduler failed. Verify server connection.', 'error');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleConfirmAiReview = async () => {
+    try {
+      setAiLoading(true);
+      let addedEventsCount = 0;
+      let addedTasksCount = 0;
+
+      for (const ev of aiReviewEvents) {
+        let finalStart = '';
+        let finalEnd = '';
+        if (ev.isAllDay) {
+          finalStart = 'All Day';
+          finalEnd = '';
+        } else {
+          finalStart = ev.start_time?.trim() || '';
+          if (finalStart && !/\b(am|pm)\b/i.test(finalStart)) {
+            finalStart = `${finalStart} ${ev.startTimeAmPm || 'AM'}`;
+          }
+          finalEnd = ev.end_time?.trim() || '';
+          if (finalEnd && !/\b(am|pm)\b/i.test(finalEnd)) {
+            finalEnd = `${finalEnd} ${ev.endTimeAmPm || 'PM'}`;
+          }
+        }
+
+        let desc = ev.description || '';
+        if (ev.color) {
+          desc = `${desc}\n[color:${ev.color}]`.trim();
+        }
+
+        await store.apiPost('/api/calendar', {
+          title: ev.title,
+          description: desc,
+          event_date: ev.event_date,
+          start_time: finalStart,
+          end_time: finalEnd,
+        });
+        addedEventsCount++;
+      }
+
+      for (const t of aiReviewTasks) {
+        await store.apiPost('/api/tasks', t);
+        addedTasksCount++;
+      }
+
+      setShowAiReviewModal(false);
+      setAiPrompt('');
+      setAiReviewEvents([]);
+      setAiReviewTasks([]);
+      await fetchCalendarData();
+      showToast(`Successfully scheduled ${addedEventsCount} event(s) and ${addedTasksCount} task(s)!`, 'success');
+    } catch (err) {
+      console.error('Error confirming AI scheduled items:', err);
+      showToast('Failed to schedule items. Please try again.', 'error');
     } finally {
       setAiLoading(false);
     }
@@ -222,17 +328,25 @@ export default function Calendar() {
     e.preventDefault();
     if (!newEvent.title.trim()) return;
 
-    let finalStart = newEvent.start_time.trim();
-    if (finalStart) {
-      if (!/\b(am|pm)\b/i.test(finalStart)) {
-        finalStart = `${finalStart} ${startTimeAmPm}`;
-      }
-    }
+    let finalStart = '';
+    let finalEnd = '';
 
-    let finalEnd = newEvent.end_time.trim();
-    if (finalEnd) {
-      if (!/\b(am|pm)\b/i.test(finalEnd)) {
-        finalEnd = `${finalEnd} ${endTimeAmPm}`;
+    if (isAllDay) {
+      finalStart = 'All Day';
+      finalEnd = '';
+    } else {
+      finalStart = newEvent.start_time.trim();
+      if (finalStart) {
+        if (!/\b(am|pm)\b/i.test(finalStart)) {
+          finalStart = `${finalStart} ${startTimeAmPm}`;
+        }
+      }
+
+      finalEnd = newEvent.end_time.trim();
+      if (finalEnd) {
+        if (!/\b(am|pm)\b/i.test(finalEnd)) {
+          finalEnd = `${finalEnd} ${endTimeAmPm}`;
+        }
       }
     }
 
@@ -243,7 +357,7 @@ export default function Calendar() {
 
     try {
       if (editingEvent) {
-        await store.apiPut(`http://localhost:5000/api/calendar/${editingEvent.id}`, {
+        await store.apiPut(`/api/calendar/${editingEvent.id}`, {
           ...newEvent,
           description: finalDesc,
           start_time: finalStart,
@@ -251,7 +365,7 @@ export default function Calendar() {
           event_date: selectedDateStr,
         });
       } else {
-        await store.apiPost('http://localhost:5000/api/calendar', {
+        await store.apiPost('/api/calendar', {
           ...newEvent,
           description: finalDesc,
           start_time: finalStart,
@@ -260,6 +374,7 @@ export default function Calendar() {
         });
       }
       setNewEvent({ title: '', description: '', start_time: '', end_time: '' });
+      setIsAllDay(false);
       setSelectedColor('#4FC3F7');
       setEditingEvent(null);
       setShowAddModal(false);
@@ -272,7 +387,7 @@ export default function Calendar() {
   const handleDeleteEvent = async (id, e) => {
     e.stopPropagation();
     try {
-      await store.apiDelete(`http://localhost:5000/api/calendar/${id}`);
+      await store.apiDelete(`/api/calendar/${id}`);
       fetchCalendarData();
     } catch (err) {
       console.error('Failed to delete event:', err);
@@ -356,6 +471,28 @@ export default function Calendar() {
           </button>
         }
       />
+
+      {/* Notification Toast */}
+      {toastMsg && (
+        <div className="px-8 pt-3">
+          <div 
+            className="px-4 py-2.5 rounded-xl text-xs flex items-center justify-between font-medium transition-all"
+            style={{
+              background: toastMsg.type === 'error' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.15)',
+              border: `1px solid ${toastMsg.type === 'error' ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
+              color: toastMsg.type === 'error' ? '#fca5a5' : '#86efac'
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles size={14} />
+              <span>{toastMsg.text}</span>
+            </div>
+            <button onClick={() => setToastMsg(null)} className="hover:opacity-75">
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* AI Scheduler Architect Banner */}
       <div className="px-8 pt-4">
@@ -488,80 +625,100 @@ export default function Calendar() {
                     </span>
                   </div>
 
-                  {/* Day events rendering */}
-                  <div className="space-y-1 flex-1 overflow-y-auto">
-                    {dayEvents.map(e => {
-                      const matchColor = e.description?.match(/\[color:([^\]]+)\]/);
-                      const eventColor = matchColor ? matchColor[1] : '#4FC3F7';
-                      return (
-                        <div 
-                          key={e.id}
-                          onClick={(ev) => startEditing(e, ev)}
-                          className="text-[9px] px-1.5 py-0.5 rounded border flex items-center justify-between group/item"
-                          style={{ 
-                            background: `color-mix(in srgb, ${eventColor} 8%, transparent)`, 
-                            color: eventColor, 
-                            borderColor: `color-mix(in srgb, ${eventColor} 18%, transparent)` 
-                          }}
-                        >
-                          <span className="truncate font-medium flex-1">{e.title}</span>
-                          {(e.start_time || e.end_time) && (
-                            <span className="text-[7.5px] opacity-75 shrink-0 px-1 py-0.2 bg-white/5 rounded border border-white/5">
-                              {e.start_time && e.end_time ? `${e.start_time} - ${e.end_time}` : (e.start_time || e.end_time)}
-                            </span>
-                          )}
-                          <button 
-                            onClick={(ev) => handleDeleteEvent(e.id, ev)}
-                            className="opacity-0 group-hover/item:opacity-100 transition-opacity ml-1 text-red-400 hover:text-red-500"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      );
-                    })}
+                    {/* Day events rendering */}
+                    <div className="space-y-1 flex-1 overflow-y-auto">
+                      {dayEvents.map(e => {
+                        const matchColor = e.description?.match(/\[color:([^\]]+)\]/);
+                        const eventColor = matchColor ? matchColor[1] : '#4FC3F7';
+                        const isEvAllDay = e.start_time?.toLowerCase() === 'all day' || (!e.start_time && !e.end_time);
 
-                    {/* Day tasks rendering */}
-                    {dayTasks.map(t => {
-                      const pc = priorityConfig[t.priority] || priorityConfig.medium;
-                      return (
-                        <div 
-                          key={t.id}
-                          className="text-[9px] px-1.5 py-0.5 rounded border flex items-center gap-1"
-                          style={{ 
-                            background: pc.bg, 
-                            color: pc.color, 
-                            borderColor: 'color-mix(in srgb, ' + pc.color + ' 18%, transparent)' 
-                          }}
-                        >
-                          <CheckSquare size={7} className="flex-shrink-0" />
-                          <span className="truncate flex-1 font-medium">{t.title}</span>
-                        </div>
-                      );
-                    })}
+                        return (
+                          <div 
+                            key={e.id}
+                            onClick={(ev) => startEditing(e, ev)}
+                            className="text-[9px] px-1.5 py-0.5 rounded border flex items-center justify-between group/item"
+                            style={{ 
+                              background: `color-mix(in srgb, ${eventColor} 8%, transparent)`, 
+                              color: eventColor, 
+                              borderColor: `color-mix(in srgb, ${eventColor} 18%, transparent)` 
+                            }}
+                          >
+                            <span className="truncate font-medium flex-1">{e.title}</span>
+                            {isEvAllDay ? (
+                              <span className="text-[7.5px] font-semibold shrink-0 px-1 py-0.2 rounded border bg-white/5 border-white/10 opacity-90">
+                                All Day
+                              </span>
+                            ) : (e.start_time || e.end_time) && (
+                              <span className="text-[7.5px] opacity-75 shrink-0 px-1 py-0.2 bg-white/5 rounded border border-white/5">
+                                {e.start_time && e.end_time ? `${e.start_time} - ${e.end_time}` : (e.start_time || e.end_time)}
+                              </span>
+                            )}
+                            <button 
+                              onClick={(ev) => handleDeleteEvent(e.id, ev)}
+                              className="opacity-0 group-hover/item:opacity-100 transition-opacity ml-1 text-red-400 hover:text-red-500"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {/* Day tasks rendering */}
+                      {dayTasks.map(t => {
+                        const pc = priorityConfig[t.priority] || priorityConfig.medium;
+                        return (
+                          <div 
+                            key={t.id}
+                            className="text-[9px] px-1.5 py-0.5 rounded border flex items-center gap-1"
+                            style={{ 
+                              background: pc.bg, 
+                              color: pc.color, 
+                              borderColor: 'color-mix(in srgb, ' + pc.color + ' 18%, transparent)' 
+                            }}
+                          >
+                            <CheckSquare size={7} className="flex-shrink-0" />
+                            <span className="truncate flex-1 font-medium">{t.title}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
       {/* Manual Add Event / Day Detail Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}
           onClick={(e) => { if (e.target === e.currentTarget) { setShowAddModal(false); setEditingEvent(null); } }}>
-          <div className="rounded-2xl p-6 w-full max-w-md" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  {modalMode === 'list' && 'Daily Schedule'}
-                  {modalMode === 'add' && 'Schedule on Day'}
-                  {modalMode === 'edit' && 'Edit Event'}
-                </h3>
-                <p className="text-[10px] text-[#64748b] mt-0.5">{selectedDateStr}</p>
+          <div className="rounded-2xl p-6 w-full max-w-lg" style={{ background: '#0D0D0F', border: '1px solid #27272B', boxShadow: '0 24px 64px rgba(0,0,0,0.85)' }}>
+            
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 mb-4 border-b border-white/5">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[var(--color-accent-cyan)]/10 border border-[var(--color-accent-cyan)]/20 flex items-center justify-center text-[var(--color-accent-cyan)]">
+                  {modalMode === 'list' ? <CalendarIcon size={18} /> : modalMode === 'edit' ? <Edit3 size={18} /> : <Plus size={18} />}
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white tracking-wide">
+                    {modalMode === 'list' && 'Daily Schedule'}
+                    {modalMode === 'add' && 'Schedule New Event'}
+                    {modalMode === 'edit' && 'Edit Event'}
+                  </h3>
+                  <p className="text-[11px] text-[#94a3b8] mt-0.5">
+                    {selectedDateStr ? new Date(selectedDateStr + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }) : ''}
+                  </p>
+                </div>
               </div>
-              <button onClick={() => { setShowAddModal(false); setEditingEvent(null); }} style={{ color: '#64748b' }} className="hover:text-white cursor-pointer"><X size={15} /></button>
+              <button 
+                onClick={() => { setShowAddModal(false); setEditingEvent(null); }} 
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[#64748b] hover:text-white transition-all cursor-pointer"
+              >
+                <X size={16} />
+              </button>
             </div>
 
             {/* List View */}
@@ -569,56 +726,112 @@ export default function Calendar() {
               <div className="space-y-4">
                 {(() => {
                   const { dayEvents, dayTasks } = getDayDetails(new Date(selectedDateStr + 'T00:00:00'));
+                  const totalItems = dayEvents.length + dayTasks.length;
+
+                  if (totalItems === 0) {
+                    return (
+                      <div className="p-8 rounded-xl bg-[#141418] border border-white/5 flex flex-col items-center justify-center text-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-white/[0.03] border border-white/5 flex items-center justify-center text-[#64748b]">
+                          <CalendarIcon size={22} />
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-white">No items scheduled</p>
+                          <p className="text-[11px] text-[#64748b] mt-0.5">No events or tasks are planned for this day.</p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setIsAllDay(false);
+                            setNewEvent({ title: '', description: '', start_time: '', end_time: '' });
+                            setModalMode('add');
+                          }}
+                          className="btn-primary text-xs px-3.5 py-1.5 mt-1 flex items-center gap-1.5"
+                        >
+                          <Plus size={13} /> Schedule an Event
+                        </button>
+                      </div>
+                    );
+                  }
+
                   return (
-                    <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-4 space-y-3 max-h-60 overflow-y-auto">
-                      <span className="text-[9px] uppercase font-bold tracking-wider text-[#475569] block">Scheduled Items</span>
-                      
+                    <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
                       {dayEvents.map(e => {
                         const matchColor = e.description?.match(/\[color:([^\]]+)\]/);
                         const eventColor = matchColor ? matchColor[1] : '#4FC3F7';
+                        const isEvAllDay = e.start_time?.toLowerCase() === 'all day' || (!e.start_time && !e.end_time);
+                        let cleanDesc = e.description || '';
+                        if (matchColor) cleanDesc = cleanDesc.replace(/\[color:([^\]]+)\]/, '').trim();
+
                         return (
-                          <div key={e.id} className="flex items-center justify-between text-xs text-white py-1.5 border-b border-white/[0.02] last:border-0">
-                            <div 
-                              onClick={(ev) => startEditing(e, ev)}
-                              className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
-                            >
-                              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: eventColor }} />
-                              <span className="hover:underline">{e.title}</span>
-                              {(e.start_time || e.end_time) && (
-                                <span className="text-[10px] font-medium" style={{ color: eventColor }}>
-                                  ({e.start_time && e.end_time ? `${e.start_time} - ${e.end_time}` : (e.start_time || e.end_time)})
-                                </span>
+                          <div 
+                            key={e.id} 
+                            className="p-3.5 rounded-xl bg-[#141418] border border-white/5 hover:border-white/10 transition-all flex items-start justify-between gap-3 group relative overflow-hidden"
+                            style={{ borderLeftWidth: 4, borderLeftColor: eventColor }}
+                          >
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-bold text-white tracking-wide">{e.title}</span>
+                                {isEvAllDay ? (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--color-accent-cyan)]/15 text-[var(--color-accent-cyan)] border border-[var(--color-accent-cyan)]/30">
+                                    <Sun size={10} /> All Day
+                                  </span>
+                                ) : (e.start_time || e.end_time) && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/5 text-[#cbd5e1] border border-white/10">
+                                    <Clock size={10} style={{ color: eventColor }} />
+                                    {e.start_time && e.end_time ? `${e.start_time} – ${e.end_time}` : (e.start_time || e.end_time)}
+                                  </span>
+                                )}
+                              </div>
+                              {cleanDesc && (
+                                <p className="text-[11px] text-[#94a3b8] mt-1.5 line-clamp-2 leading-relaxed flex items-start gap-1">
+                                  <FileText size={11} className="shrink-0 mt-0.5 text-[#64748b]" />
+                                  <span>{cleanDesc}</span>
+                                </p>
                               )}
                             </div>
-                            <div className="flex gap-2">
+
+                            <div className="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
                               <button 
                                 onClick={(ev) => startEditing(e, ev)}
-                                className="text-white/60 hover:text-white hover:underline text-[10px] font-semibold"
+                                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[#94a3b8] hover:text-white transition-all cursor-pointer"
+                                title="Edit Event"
                               >
-                                Edit
+                                <Edit3 size={13} />
                               </button>
                               <button 
                                 onClick={(ev) => handleDeleteEvent(e.id, ev)}
-                                className="text-[#EF9A9A] hover:text-[#ff8a8a] text-[10px] font-semibold"
+                                className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 transition-all cursor-pointer"
+                                title="Delete Event"
                               >
-                                Delete
+                                <Trash2 size={13} />
                               </button>
                             </div>
                           </div>
                         );
                       })}
 
-                      {dayTasks.map(t => (
-                        <div key={t.id} className="flex items-center gap-2 text-xs text-white py-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-pink)]" />
-                          <span>[Task] {t.title}</span>
-                        </div>
-                      ))}
+                      {dayTasks.map(t => {
+                        const pc = priorityConfig[t.priority] || priorityConfig.medium;
+                        return (
+                          <div 
+                            key={t.id} 
+                            className="p-3 rounded-xl bg-[#141418] border border-white/5 flex items-center justify-between gap-2"
+                            style={{ borderLeftWidth: 4, borderLeftColor: pc.color }}
+                          >
+                            <div className="flex items-center gap-2">
+                              <CheckSquare size={13} style={{ color: pc.color }} />
+                              <span className="text-xs font-semibold text-white">{t.title}</span>
+                            </div>
+                            <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded" style={{ background: pc.bg, color: pc.color }}>
+                              {t.priority}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}
 
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex items-center justify-between pt-3 border-t border-white/5">
                   <button 
                     onClick={() => { setShowAddModal(false); }} 
                     className="btn-secondary text-xs px-4 py-2"
@@ -626,10 +839,14 @@ export default function Calendar() {
                     Close
                   </button>
                   <button 
-                    onClick={() => setModalMode('add')} 
-                    className="btn-primary text-xs px-4 py-2"
+                    onClick={() => {
+                      setIsAllDay(false);
+                      setNewEvent({ title: '', description: '', start_time: '', end_time: '' });
+                      setModalMode('add');
+                    }} 
+                    className="btn-primary text-xs px-4 py-2 flex items-center gap-1.5"
                   >
-                    + Add New Event
+                    <Plus size={13} /> Add New Event
                   </button>
                 </div>
               </div>
@@ -639,95 +856,146 @@ export default function Calendar() {
             {(modalMode === 'add' || modalMode === 'edit') && (
               <form onSubmit={handleAddEventSubmit} className="space-y-4">
                 <div>
-                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1">Event Title</label>
+                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#64748b] block mb-1.5">
+                    Event Title <span className="text-red-400">*</span>
+                  </label>
                   <input 
                     type="text" 
                     className="input text-xs w-full" 
-                    placeholder="Review roadmap..." 
+                    placeholder="e.g. Sprint Architecture & Roadmap Sync" 
                     value={newEvent.title}
                     onChange={e => setNewEvent({...newEvent, title: e.target.value})}
                     required
+                    autoFocus
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1">Description</label>
+                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#64748b] block mb-1.5">
+                    Description &amp; Agenda (Optional)
+                  </label>
                   <textarea 
-                    className="input text-xs w-full py-2 h-16" 
-                    placeholder="Discuss marketing design updates..." 
+                    className="input text-xs w-full py-2.5 h-20 resize-none" 
+                    placeholder="Add meeting notes, agenda items, Google Meet link..." 
                     value={newEvent.description}
                     onChange={e => setNewEvent({...newEvent, description: e.target.value})}
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1">Start Time</label>
-                    <div className="flex gap-2">
-                      <input 
-                        type="text" 
-                        className="input text-xs w-full" 
-                        placeholder="e.g. 10:00" 
-                        value={newEvent.start_time}
-                        onChange={e => setNewEvent({...newEvent, start_time: e.target.value})}
-                      />
-                      <div className="flex flex-col gap-0.5 justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setStartTimeAmPm('AM')}
-                          className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all ${startTimeAmPm === 'AM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
-                        >
-                          AM
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStartTimeAmPm('PM')}
-                          className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all ${startTimeAmPm === 'PM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
-                        >
-                          PM
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1">End Time</label>
-                    <div className="flex gap-2">
-                      <input 
-                        type="text" 
-                        className="input text-xs w-full" 
-                        placeholder="e.g. 11:00" 
-                        value={newEvent.end_time}
-                        onChange={e => setNewEvent({...newEvent, end_time: e.target.value})}
-                      />
-                      <div className="flex flex-col gap-0.5 justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setEndTimeAmPm('AM')}
-                          className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all ${endTimeAmPm === 'AM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
-                        >
-                          AM
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEndTimeAmPm('PM')}
-                          className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all ${endTimeAmPm === 'PM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
-                        >
-                          PM
-                        </button>
-                      </div>
-                    </div>
+                {/* Event Timing Selector (Time Range vs All Day) */}
+                <div>
+                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#64748b] block mb-1.5">
+                    Event Schedule Timing
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 p-1 bg-[#141418] rounded-xl border border-white/5">
+                    <button
+                      type="button"
+                      onClick={() => setIsAllDay(false)}
+                      className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        !isAllDay 
+                          ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F] shadow-sm font-bold' 
+                          : 'text-[#888892] hover:text-white'
+                      }`}
+                    >
+                      <Clock size={13} /> Time Range (From - To)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAllDay(true)}
+                      className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        isAllDay 
+                          ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F] shadow-sm font-bold' 
+                          : 'text-[#888892] hover:text-white'
+                      }`}
+                    >
+                      <Sun size={13} /> All Day
+                    </button>
                   </div>
                 </div>
 
+                {!isAllDay ? (
+                  <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#141418] border border-white/5">
+                    <div>
+                      <label className="text-[9px] uppercase font-bold tracking-wider text-[#64748b] block mb-1">
+                        From (Start Time)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input 
+                          type="text" 
+                          className="input text-xs w-full" 
+                          placeholder="09:00" 
+                          value={newEvent.start_time}
+                          onChange={e => setNewEvent({...newEvent, start_time: e.target.value})}
+                        />
+                        <div className="flex flex-col gap-0.5 justify-center">
+                          <button
+                            type="button"
+                            onClick={() => setStartTimeAmPm('AM')}
+                            className={`px-1.5 py-0.5 text-[8.5px] rounded font-bold transition-all cursor-pointer ${startTimeAmPm === 'AM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892] hover:text-white'}`}
+                          >
+                            AM
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStartTimeAmPm('PM')}
+                            className={`px-1.5 py-0.5 text-[8.5px] rounded font-bold transition-all cursor-pointer ${startTimeAmPm === 'PM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892] hover:text-white'}`}
+                          >
+                            PM
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[9px] uppercase font-bold tracking-wider text-[#64748b] block mb-1">
+                        To (End Time)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input 
+                          type="text" 
+                          className="input text-xs w-full" 
+                          placeholder="10:00" 
+                          value={newEvent.end_time}
+                          onChange={e => setNewEvent({...newEvent, end_time: e.target.value})}
+                        />
+                        <div className="flex flex-col gap-0.5 justify-center">
+                          <button
+                            type="button"
+                            onClick={() => setEndTimeAmPm('AM')}
+                            className={`px-1.5 py-0.5 text-[8.5px] rounded font-bold transition-all cursor-pointer ${endTimeAmPm === 'AM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892] hover:text-white'}`}
+                          >
+                            AM
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEndTimeAmPm('PM')}
+                            className={`px-1.5 py-0.5 text-[8.5px] rounded font-bold transition-all cursor-pointer ${endTimeAmPm === 'PM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892] hover:text-white'}`}
+                          >
+                            PM
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-xl bg-[#141418] border border-white/5 flex items-center gap-3 text-xs text-[#94a3b8]">
+                    <div className="w-7 h-7 rounded-lg bg-[var(--color-accent-cyan)]/15 flex items-center justify-center text-[var(--color-accent-cyan)] shrink-0">
+                      <Sun size={15} />
+                    </div>
+                    <span>This event will be scheduled for the <strong>entire day (All Day)</strong> without fixed hours.</span>
+                  </div>
+                )}
+
                 <div>
-                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-1.5">Event Color</label>
-                  <div className="flex gap-2 mb-2">
+                  <label className="text-[10px] uppercase font-bold tracking-wider text-[#64748b] block mb-2">
+                    Event Color Marker
+                  </label>
+                  <div className="flex gap-2.5">
                     {EVENT_COLORS.map(c => (
                       <button
                         key={c.value}
                         type="button"
                         onClick={() => setSelectedColor(c.value)}
-                        className={`w-6 h-6 rounded-full border-2 transition-all relative ${selectedColor === c.value ? 'border-white scale-110' : 'border-transparent opacity-60 hover:opacity-100'}`}
+                        className={`w-7 h-7 rounded-full border-2 transition-all relative cursor-pointer ${selectedColor === c.value ? 'border-white scale-110 shadow-lg' : 'border-transparent opacity-60 hover:opacity-100 hover:scale-105'}`}
                         style={{ backgroundColor: c.value }}
                         title={c.name}
                       >
@@ -739,7 +1007,7 @@ export default function Calendar() {
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-2">
+                <div className="flex items-center justify-between pt-3 border-t border-white/5">
                   {(() => {
                     const { dayEvents, dayTasks } = getDayDetails(new Date(selectedDateStr + 'T00:00:00'));
                     if (dayEvents.length > 0 || dayTasks.length > 0) {
@@ -750,23 +1018,261 @@ export default function Calendar() {
                             setEditingEvent(null);
                             setModalMode('list');
                           }} 
-                          className="btn-secondary text-xs px-4 py-2 mr-auto"
+                          className="btn-secondary text-xs px-4 py-2"
                         >
                           Back to List
                         </button>
                       );
                     }
-                    return null;
+                    return <div />;
                   })()}
-                  <button type="button" onClick={() => { setShowAddModal(false); setEditingEvent(null); }} className="btn-secondary text-xs px-4 py-2">
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn-primary text-xs px-4 py-2">
-                    {editingEvent ? 'Update Event' : 'Add Event'}
-                  </button>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => { setShowAddModal(false); setEditingEvent(null); }} className="btn-secondary text-xs px-4 py-2">
+                      Cancel
+                    </button>
+                    <button type="submit" className="btn-primary text-xs px-4 py-2 font-bold">
+                      {editingEvent ? 'Save Changes' : '+ Add Event'}
+                    </button>
+                  </div>
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* AI Review & Scheduling Confirmation Modal */}
+      {showAiReviewModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)' }}>
+          <div className="rounded-2xl p-6 w-full max-w-lg max-h-[85vh] flex flex-col" style={{ background: '#0D0D0F', border: '1px solid #27272B', boxShadow: '0 24px 64px rgba(0,0,0,0.85)' }}>
+            <div className="flex items-center justify-between pb-3 border-b border-white/5">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-[var(--color-accent-cyan)]/10 border border-[var(--color-accent-cyan)]/20 flex items-center justify-center text-[var(--color-accent-cyan)]">
+                  <Sparkles size={16} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white tracking-wide">AI Schedule Review</h3>
+                  <p className="text-[10px] text-[#94a3b8]">Review time ranges or All Day settings before saving to your calendar</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setShowAiReviewModal(false)} 
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[#64748b] hover:text-white transition-all cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
+              {/* Review Events */}
+              {aiReviewEvents.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-[#64748b]">
+                      Events to Schedule ({aiReviewEvents.length})
+                    </span>
+                  </div>
+
+                  {aiReviewEvents.map((ev, idx) => (
+                    <div key={ev.id} className="p-4 rounded-xl bg-[#141418] border border-white/5 space-y-3">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="col-span-2">
+                          <label className="text-[9px] uppercase font-bold text-[#64748b] block mb-1">Event Title</label>
+                          <input 
+                            type="text"
+                            className="input text-xs w-full"
+                            placeholder="e.g. Team Standup"
+                            value={ev.title}
+                            onChange={(e) => {
+                              const updated = [...aiReviewEvents];
+                              updated[idx].title = e.target.value;
+                              setAiReviewEvents(updated);
+                            }}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[9px] uppercase font-bold text-[#64748b] block mb-1">Date</label>
+                          <input 
+                            type="date"
+                            className="input text-xs w-full"
+                            value={ev.event_date}
+                            onChange={(e) => {
+                              const updated = [...aiReviewEvents];
+                              updated[idx].event_date = e.target.value;
+                              setAiReviewEvents(updated);
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Time Mode Picker (From-To vs All Day) */}
+                      <div>
+                        <label className="text-[9px] uppercase font-bold text-[#64748b] block mb-1">Event Timing</label>
+                        <div className="grid grid-cols-2 gap-2 p-1 bg-[#0D0D0F] rounded-xl border border-white/5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = [...aiReviewEvents];
+                              updated[idx].isAllDay = false;
+                              setAiReviewEvents(updated);
+                            }}
+                            className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                              !ev.isAllDay 
+                                ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F] shadow-sm font-bold' 
+                                : 'text-[#888892] hover:text-white'
+                            }`}
+                          >
+                            <Clock size={12} /> Time Range (From - To)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = [...aiReviewEvents];
+                              updated[idx].isAllDay = true;
+                              setAiReviewEvents(updated);
+                            }}
+                            className={`py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                              ev.isAllDay 
+                                ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F] shadow-sm font-bold' 
+                                : 'text-[#888892] hover:text-white'
+                            }`}
+                          >
+                            <Sun size={12} /> All Day
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* If Time Range: From and To inputs */}
+                      {!ev.isAllDay ? (
+                        <div className="grid grid-cols-2 gap-3 p-3 bg-[#0D0D0F] rounded-xl border border-white/5">
+                          <div>
+                            <label className="text-[9px] uppercase font-bold text-[#64748b] block mb-1">From Time</label>
+                            <div className="flex gap-1.5">
+                              <input 
+                                type="text"
+                                className="input text-xs w-full"
+                                placeholder="09:00"
+                                value={ev.start_time}
+                                onChange={(e) => {
+                                  const updated = [...aiReviewEvents];
+                                  updated[idx].start_time = e.target.value;
+                                  setAiReviewEvents(updated);
+                                }}
+                              />
+                              <div className="flex flex-col gap-0.5 justify-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...aiReviewEvents];
+                                    updated[idx].startTimeAmPm = 'AM';
+                                    setAiReviewEvents(updated);
+                                  }}
+                                  className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all cursor-pointer ${ev.startTimeAmPm === 'AM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
+                                >
+                                  AM
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...aiReviewEvents];
+                                    updated[idx].startTimeAmPm = 'PM';
+                                    setAiReviewEvents(updated);
+                                  }}
+                                  className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all cursor-pointer ${ev.startTimeAmPm === 'PM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
+                                >
+                                  PM
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="text-[9px] uppercase font-bold text-[#64748b] block mb-1">To Time</label>
+                            <div className="flex gap-1.5">
+                              <input 
+                                type="text"
+                                className="input text-xs w-full"
+                                placeholder="10:00"
+                                value={ev.end_time}
+                                onChange={(e) => {
+                                  const updated = [...aiReviewEvents];
+                                  updated[idx].end_time = e.target.value;
+                                  setAiReviewEvents(updated);
+                                }}
+                              />
+                              <div className="flex flex-col gap-0.5 justify-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...aiReviewEvents];
+                                    updated[idx].endTimeAmPm = 'AM';
+                                    setAiReviewEvents(updated);
+                                  }}
+                                  className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all cursor-pointer ${ev.endTimeAmPm === 'AM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
+                                >
+                                  AM
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...aiReviewEvents];
+                                    updated[idx].endTimeAmPm = 'PM';
+                                    setAiReviewEvents(updated);
+                                  }}
+                                  className={`px-1.5 py-0.5 text-[8px] rounded font-bold transition-all cursor-pointer ${ev.endTimeAmPm === 'PM' ? 'bg-[var(--color-accent-cyan)] text-[#0D0D0F]' : 'bg-white/5 text-[#888892]'}`}
+                                >
+                                  PM
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-lg bg-[#0D0D0F] border border-white/5 text-[11px] text-[#94a3b8] flex items-center gap-2.5">
+                          <Sun size={14} className="text-[var(--color-accent-cyan)] shrink-0" />
+                          <span>Event will be scheduled for the <strong>entire day (All Day)</strong> without fixed hours.</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Review Tasks */}
+              {aiReviewTasks.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-[#64748b] block">
+                    Tasks to Schedule ({aiReviewTasks.length})
+                  </span>
+                  {aiReviewTasks.map((t) => (
+                    <div key={t.id} className="p-3 rounded-xl bg-[#141418] border border-white/5 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <CheckSquare size={14} className="text-[var(--color-accent-pink)]" />
+                        <span className="text-xs font-medium text-white">{t.title}</span>
+                      </div>
+                      <span className="text-[10px] text-[#64748b]">{t.due_date}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-white/5 flex justify-end gap-2">
+              <button 
+                type="button" 
+                onClick={() => setShowAiReviewModal(false)} 
+                className="btn-secondary text-xs px-4 py-2"
+              >
+                Cancel
+              </button>
+              <button 
+                type="button" 
+                onClick={handleConfirmAiReview} 
+                className="btn-primary text-xs px-4 py-2 flex items-center gap-1.5 font-bold"
+              >
+                <Sparkles size={13} /> Confirm & Add to Calendar
+              </button>
+            </div>
           </div>
         </div>
       )}

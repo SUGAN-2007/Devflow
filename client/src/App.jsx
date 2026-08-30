@@ -1,19 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import axios from 'axios';
 import { supabase } from './supabase';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import GitHubAnalytics from './pages/GitHub';
-import Notes from './pages/Notes';
-import Tasks from './pages/Tasks';
-import HabitTracker from './pages/HabitTracker';
-import Calendar from './pages/Calendar';
-import AISummary from './pages/AISummary';
-import Settings from './pages/Settings';
 import Login from './pages/Login';
 import AuthCallback from './pages/AuthCallback';
+import OpenRouterKeyModal from './components/OpenRouterKeyModal';
+import ErrorBoundary from './components/ErrorBoundary';
 import { Sparkles } from 'lucide-react';
+import { store } from './store';
+import { API_BASE_URL } from './config';
+
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const GitHubAnalytics = lazy(() => import('./pages/GitHub'));
+const Notes = lazy(() => import('./pages/Notes'));
+const Tasks = lazy(() => import('./pages/Tasks'));
+const HabitTracker = lazy(() => import('./pages/HabitTracker'));
+const Calendar = lazy(() => import('./pages/Calendar'));
+const AISummary = lazy(() => import('./pages/AISummary'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 export function applyThemeSettings({ theme, accent, fontSize, reduceMotion }) {
   const root = document.documentElement;
@@ -58,7 +63,7 @@ export function applyThemeSettings({ theme, accent, fontSize, reduceMotion }) {
         root.style.setProperty('--color-cyan', '#4FC3F7');
         root.style.setProperty('--background-image-cyan-gradient', 'linear-gradient(135deg, #4FC3F7, #29B6F6)');
         root.style.setProperty('--color-accent-cyan', '#4FC3F7');
-        root.style.setProperty('--color-accent-purple', '#CE93D8');
+        root.style.setProperty('--color-[#CE93D8]', '#CE93D8');
         root.style.setProperty('--color-accent-green', '#A5D6A7');
         root.style.setProperty('--color-accent-orange', '#FFAB40');
         root.style.setProperty('--color-accent-pink', '#EF9A9A');
@@ -123,6 +128,7 @@ export function applyThemeSettings({ theme, accent, fontSize, reduceMotion }) {
 function RequireAuth() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showKeyModal, setShowKeyModal] = useState(false);
 
   useEffect(() => {
     // Check active session
@@ -130,6 +136,13 @@ function RequireAuth() {
       setSession(session);
       if (session?.provider_token) {
         localStorage.setItem('provider_token', session.provider_token);
+      }
+      if (session) {
+        const hasKey = !!store.getOpenRouterKey();
+        const dismissed = sessionStorage.getItem('openrouter_key_prompt_dismissed') === 'true';
+        if (!hasKey && !dismissed) {
+          setShowKeyModal(true);
+        }
       }
       setLoading(false);
     });
@@ -139,6 +152,13 @@ function RequireAuth() {
       setSession(session);
       if (session?.provider_token) {
         localStorage.setItem('provider_token', session.provider_token);
+      }
+      if (session) {
+        const hasKey = !!store.getOpenRouterKey();
+        const dismissed = sessionStorage.getItem('openrouter_key_prompt_dismissed') === 'true';
+        if (!hasKey && !dismissed) {
+          setShowKeyModal(true);
+        }
       }
       setLoading(false);
     });
@@ -160,7 +180,17 @@ function RequireAuth() {
     );
   }
 
-  return session ? <Outlet /> : <Navigate to="/login" replace />;
+  return session ? (
+    <>
+      <Outlet />
+      <OpenRouterKeyModal
+        isOpen={showKeyModal}
+        onClose={() => setShowKeyModal(false)}
+      />
+    </>
+  ) : (
+    <Navigate to="/login" replace />
+  );
 }
 
 export default function App() {
@@ -176,7 +206,7 @@ export default function App() {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session) {
         try {
-          const res = await axios.get('http://localhost:5000/api/settings', {
+          const res = await axios.get(`${API_BASE_URL}/api/settings`, {
             headers: { 'Authorization': `Bearer ${session.access_token}` }
           });
           if (res.data && res.data.user_id) {
@@ -191,6 +221,10 @@ export default function App() {
             localStorage.setItem('devflow_font_size', remoteSettings.fontSize);
             localStorage.setItem('devflow_reduce_motion', String(remoteSettings.reduceMotion));
             applyThemeSettings(remoteSettings);
+
+            if (res.data.openrouter_api_key) {
+              store.setOpenRouterKey(res.data.openrouter_api_key);
+            }
           }
         } catch (err) {
           console.warn('Failed to load settings from DB:', err.message);
@@ -199,28 +233,39 @@ export default function App() {
     });
   }, []);
 
-  return (
-    <Router>
-      <Routes>
-        {/* Unprotected SSO auth routes */}
-        <Route path="/login" element={<Login />} />
-        <Route path="/auth/callback" element={<AuthCallback />} />
+  const PageLoader = (
+    <div className="flex items-center justify-center min-h-[400px] w-full text-[#64748b]">
+      <Sparkles className="animate-spin text-[#4FC3F7] mr-2" size={20} />
+      <span>Loading view...</span>
+    </div>
+  );
 
-        {/* Protected Dashboard/workspace routes */}
-        <Route element={<RequireAuth />}>
-          <Route path="/" element={<Layout />}>
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="github" element={<GitHubAnalytics />} />
-            <Route path="notes" element={<Notes />} />
-            <Route path="tasks" element={<Tasks />} />
-            <Route path="habits" element={<HabitTracker />} />
-            <Route path="calendar" element={<Calendar />} />
-            <Route path="ai-summary" element={<AISummary />} />
-            <Route path="settings" element={<Settings />} />
-          </Route>
-        </Route>
-      </Routes>
-    </Router>
+  return (
+    <ErrorBoundary>
+      <Router>
+        <Suspense fallback={PageLoader}>
+          <Routes>
+            {/* Unprotected SSO auth routes */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
+
+            {/* Protected Dashboard/workspace routes */}
+            <Route element={<RequireAuth />}>
+              <Route path="/" element={<Layout />}>
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route path="dashboard" element={<Dashboard />} />
+                <Route path="github" element={<GitHubAnalytics />} />
+                <Route path="notes" element={<Notes />} />
+                <Route path="tasks" element={<Tasks />} />
+                <Route path="habits" element={<HabitTracker />} />
+                <Route path="calendar" element={<Calendar />} />
+                <Route path="ai-summary" element={<AISummary />} />
+                <Route path="settings" element={<Settings />} />
+              </Route>
+            </Route>
+          </Routes>
+        </Suspense>
+      </Router>
+    </ErrorBoundary>
   );
 }

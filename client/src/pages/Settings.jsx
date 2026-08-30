@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { User, Palette, ChevronRight, Check, Moon, Sun, CheckCircle2, X, GitBranch, Lock } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { User, Palette, ChevronRight, Check, Moon, Sun, CheckCircle2, X, GitBranch, Lock, Mail, Send, Sparkles, KeyRound, Eye, EyeOff, ExternalLink, Bell, Calendar, CheckSquare, Clock, Sliders, Zap, Bot, Loader2 } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { supabase } from '../supabase';
 import { store } from '../store';
@@ -19,21 +20,26 @@ const accentColors = [
 const sections = [
   { id: 'profile', icon: User, label: 'Profile', color: 'var(--color-accent-cyan)' },
   { id: 'appearance', icon: Palette, label: 'Appearance', color: 'var(--color-accent-purple)' },
+  { id: 'ai', icon: KeyRound, label: 'AI & OpenRouter Key', color: 'var(--color-accent-cyan)' },
+  { id: 'email', icon: Mail, label: 'Email Notifications', color: 'var(--color-accent-green)' },
 ];
 
-function Toggle({ value, onChange }) {
+function Toggle({ value, onChange, disabled }) {
+  const isChecked = Boolean(value) && !disabled;
   return (
     <button
-      onClick={() => onChange(!value)}
-      className="relative w-10 h-5 rounded-full transition-all duration-200 flex-shrink-0"
+      type="button"
+      onClick={() => !disabled && onChange && onChange(!value)}
+      disabled={disabled}
+      className={`relative w-10 h-5 rounded-full transition-all duration-200 flex-shrink-0 ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
       style={{
-        background: value ? 'var(--color-cyan)' : '#27272B',
-        boxShadow: value ? '0 0 8px rgba(79,195,247,0.4)' : undefined,
+        background: isChecked ? 'var(--color-cyan)' : '#27272B',
+        boxShadow: isChecked ? '0 0 8px rgba(79,195,247,0.4)' : undefined,
       }}
     >
       <span
         className="absolute top-0.5 w-4 h-4 rounded-full transition-all duration-200"
-        style={{ background: value ? '#0D0D0F' : '#94a3b8', left: value ? 22 : 2 }}
+        style={{ background: isChecked ? '#0D0D0F' : '#94a3b8', left: isChecked ? 22 : 2 }}
       />
     </button>
   );
@@ -60,6 +66,7 @@ function Toast({ message, type = 'success', onClose }) {
 }
 
 export default function Settings() {
+  const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState('profile');
   const [toast, setToast] = useState(null);
 
@@ -71,6 +78,176 @@ export default function Settings() {
   const [theme, setTheme] = useState(() => localStorage.getItem('devflow_theme') || 'dark');
   const [reduceMotion, setReduceMotion] = useState(() => localStorage.getItem('devflow_reduce_motion') === 'true');
   const [fontSize, setFontSize] = useState(() => localStorage.getItem('devflow_font_size') || 'medium');
+
+  // OpenRouter API Key state
+  const [openrouterKey, setOpenrouterKey] = useState(() => store.getOpenRouterKey());
+  const [showOpenrouterKey, setShowOpenrouterKey] = useState(false);
+  const [savingKey, setSavingKey] = useState(false);
+
+  const handleSaveOpenrouterKey = async () => {
+    const cleanKey = openrouterKey.trim();
+    if (!cleanKey) {
+      store.setOpenRouterKey('');
+      setToast({ msg: 'OpenRouter API Key removed.', type: 'info' });
+      return;
+    }
+
+    try {
+      setSavingKey(true);
+
+      // 1. Check API Key connection
+      try {
+        const verifyRes = await store.apiPost('/api/ai/verify-key', {
+          apiKey: cleanKey
+        });
+
+        if (!verifyRes || !verifyRes.valid) {
+          setToast({ msg: verifyRes?.error || 'Invalid OpenRouter API Key. Verification failed.', type: 'error' });
+          return;
+        }
+      } catch (vErr) {
+        const errDetail = vErr.response?.data?.error || vErr.message || 'Verification failed';
+        setToast({ msg: `API key verification failed: ${errDetail}`, type: 'error' });
+        return;
+      }
+
+      // 2. Save locally and to server settings DB
+      store.setOpenRouterKey(cleanKey);
+
+      await store.apiPost('/api/settings', {
+        openrouterApiKey: cleanKey
+      });
+
+      setToast({ msg: 'API Key verified & saved! Moving to Dashboard...', type: 'success' });
+
+      // 3. Navigate to Dashboard
+      setTimeout(() => {
+        navigate('/dashboard');
+      }, 600);
+    } catch (err) {
+      console.error('Save OpenRouter key error:', err);
+      setToast({ msg: 'Failed to save OpenRouter API key to server.', type: 'error' });
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
+  // Brevo email notification controls state
+  const [emailNotifs, setEmailNotifs] = useState(() => {
+    try {
+      const saved = localStorage.getItem('devflow_email_notifications');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      masterEnabled: true,
+      tasksEmail: true,
+      calendarEmail: true,
+      aiReportEmail: true,
+      habitReminderEmail: true,
+      targetEmail: 'sugan.nerd@gmail.com',
+      taskReminderFreq: '1_day_before',
+      habitReminderFreq: '1_a_day',
+      calendarReminderTiming: '15_min',
+      aiReportFreq: 'daily'
+    };
+  });
+
+  const updateEmailNotifs = (keyOrObj, value) => {
+    setEmailNotifs(prev => {
+      let updated;
+      if (typeof keyOrObj === 'string') {
+        updated = { ...prev, [keyOrObj]: value };
+      } else {
+        updated = { ...prev, ...keyOrObj };
+      }
+
+      localStorage.setItem('devflow_email_notifications', JSON.stringify(updated));
+
+      store.apiPost('/api/settings', {
+        emailNotifications: updated
+      }).catch(err => console.warn('Auto-save email settings DB error:', err.message));
+
+      showToast('Notification controls auto-saved!', 'success');
+      return updated;
+    });
+  };
+
+  // Brevo email test state
+  const [testEmailAddress, setTestEmailAddress] = useState(() => emailNotifs.targetEmail || 'sugan.nerd@gmail.com');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+
+  const handleSendTestEmail = async () => {
+    setSendingTestEmail(true);
+    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    try {
+      const res = await store.apiPost('/api/email/send-test', {
+        recipientEmail: recipient.trim()
+      });
+      if (res.success) {
+        setToast({ msg: `Test email sent to ${recipient}! Check your inbox.`, type: 'success' });
+      } else {
+        setToast({ msg: res.error || 'Failed to send test email', type: 'error' });
+      }
+    } catch (err) {
+      console.error('Test email error:', err);
+      setToast({ msg: 'Failed to trigger Brevo email service.', type: 'error' });
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
+  const handleSendDummyCalendar = async () => {
+    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    try {
+      const res = await store.apiPost('/api/email/send-dummy-calendar', { recipientEmail: recipient });
+      if (res.success) {
+        setToast({ msg: `Calendar reminder email sent to ${recipient}!`, type: 'success' });
+      }
+    } catch (err) {
+      setToast({ msg: 'Failed to send dummy calendar email', type: 'error' });
+    }
+  };
+
+  const handleSendDummyTask = async () => {
+    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    try {
+      const res = await store.apiPost('/api/email/send-dummy-task', { recipientEmail: recipient });
+      if (res.success) {
+        setToast({ msg: `Task reminder email sent to ${recipient}!`, type: 'success' });
+      }
+    } catch (err) {
+      setToast({ msg: 'Failed to send dummy task email', type: 'error' });
+    }
+  };
+
+  const handleSendDummyHabit = async () => {
+    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    try {
+      const res = await store.apiPost('/api/email/send-habit-reminder', { recipientEmail: recipient });
+      if (res.success) {
+        setToast({ msg: `Habit tracker fill reminder email sent to ${recipient}!`, type: 'success' });
+      }
+    } catch (err) {
+      setToast({ msg: 'Failed to send habit reminder email', type: 'error' });
+    }
+  };
+
+  const handleSendDummyAIReport = async () => {
+    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    try {
+      const res = await store.apiPost('/api/email/send-github-report', {
+        recipientEmail: recipient,
+        username: ghProfile?.name || 'Developer',
+        summary: 'Daily AI GitLytics Insights: 12 commits analyzed, 4 pull requests merged, 100% test coverage.',
+        repos: [{ name: 'GitLytics', stars: 42, commits: 12 }]
+      });
+      if (res.success) {
+        setToast({ msg: `AI Report email sent to ${recipient}!`, type: 'success' });
+      }
+    } catch (err) {
+      setToast({ msg: 'Failed to send AI Report email', type: 'error' });
+    }
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
@@ -88,12 +265,18 @@ export default function Settings() {
 
       // Load remote settings if available
       try {
-        const res = await store.apiGet('http://localhost:5000/api/settings', () => ({}));
+        const res = await store.apiGet('/api/settings', () => ({}));
         if (res && res.user_id) {
           setSelectedAccent(res.accent || '#FFFFFF');
           setTheme(res.theme || 'dark');
           setReduceMotion(res.reduce_motion === true);
           setFontSize(res.font_size || 'medium');
+          if (res.email_notifications) {
+            setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
+            if (res.email_notifications.targetEmail) {
+              setTestEmailAddress(res.email_notifications.targetEmail);
+            }
+          }
         }
       } catch (err) {
         console.warn('Failed to load settings from DB:', err.message);
@@ -109,6 +292,17 @@ export default function Settings() {
   const handleSave = async () => {
     if (activeSection === 'profile') {
       showToast('Profile saved successfully!');
+    } else if (activeSection === 'email') {
+      localStorage.setItem('devflow_email_notifications', JSON.stringify(emailNotifs));
+      try {
+        await store.apiPost('/api/settings', {
+          emailNotifications: emailNotifs
+        });
+        showToast('Email notification controls saved!');
+      } catch (err) {
+        console.warn('Failed to save email settings to DB:', err.message);
+        showToast('Notification controls saved locally!');
+      }
     } else {
       localStorage.setItem('devflow_theme', theme);
       localStorage.setItem('devflow_accent', selectedAccent);
@@ -118,11 +312,12 @@ export default function Settings() {
       applyThemeSettings({ theme, accent: selectedAccent, fontSize, reduceMotion });
 
       try {
-        await store.apiPost('http://localhost:5000/api/settings', {
+        await store.apiPost('/api/settings', {
           theme,
           accent: selectedAccent,
           fontSize,
-          reduceMotion
+          reduceMotion,
+          emailNotifications: emailNotifs
         });
       } catch (err) {
         console.warn('Failed to save settings to DB:', err.message);
@@ -138,7 +333,7 @@ export default function Settings() {
         title="Settings"
         subtitle="Manage your account and preferences"
         actions={
-          activeSection !== 'profile' ? (
+          activeSection !== 'profile' && activeSection !== 'email' ? (
             <button className="btn-primary" onClick={handleSave}>
               Save Changes
             </button>
@@ -147,11 +342,17 @@ export default function Settings() {
       />
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Left nav */}
+        {/* Enhanced Left Nav Sidebar */}
         <div
-          className="w-52 flex-shrink-0 p-4 space-y-0.5 overflow-y-auto"
+          className="w-64 flex-shrink-0 p-4 space-y-1.5 overflow-y-auto bg-[#050507]"
           style={{ borderRight: '1px solid #27272B' }}
         >
+          <div className="px-3 pt-1 pb-2">
+            <span className="text-[10px] uppercase font-bold tracking-wider text-[#94a3b8] block">
+              Preferences
+            </span>
+          </div>
+
           {sections.map((s) => {
             const Icon = s.icon;
             const active = activeSection === s.id;
@@ -159,16 +360,39 @@ export default function Settings() {
               <button
                 key={s.id}
                 onClick={() => setActiveSection(s.id)}
-                className="w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150"
+                className={`w-full text-left flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-all duration-200 group relative cursor-pointer ${
+                  active
+                    ? 'text-white shadow-md'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#161619]'
+                }`}
                 style={
                   active
-                    ? { background: `color-mix(in srgb, ${s.color} 7%, transparent)`, color: s.color, border: `1px solid color-mix(in srgb, ${s.color} 15%, transparent)` }
-                    : { color: '#94a3b8', border: '1px solid transparent' }
+                    ? {
+                        background: `linear-gradient(135deg, color-mix(in srgb, ${s.color} 12%, transparent), rgba(22, 22, 25, 0.8))`,
+                        border: `1px solid color-mix(in srgb, ${s.color} 25%, transparent)`,
+                        boxShadow: `0 4px 16px color-mix(in srgb, ${s.color} 10%, transparent)`
+                      }
+                    : { border: '1px solid transparent' }
                 }
               >
-                <Icon size={15} />
-                {s.label}
-                {active && <ChevronRight size={12} className="ml-auto opacity-60" />}
+                {active && (
+                  <div
+                    className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full"
+                    style={{ background: s.color }}
+                  />
+                )}
+                <div
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors flex-shrink-0 ${
+                    active ? 'bg-[#000000]/40' : 'bg-transparent group-hover:bg-white/5'
+                  }`}
+                  style={{ color: active ? s.color : '#94a3b8' }}
+                >
+                  <Icon size={16} />
+                </div>
+                <span className="whitespace-nowrap overflow-hidden text-ellipsis">{s.label}</span>
+                {active && (
+                  <ChevronRight size={14} className="ml-auto opacity-70 flex-shrink-0" style={{ color: s.color }} />
+                )}
               </button>
             );
           })}
@@ -176,7 +400,7 @@ export default function Settings() {
 
         {/* Main content */}
         <div className="flex-1 overflow-y-auto p-8">
-          <div className="max-w-xl space-y-6">
+          <div className="max-w-4xl w-full space-y-6">
 
             {/* ── PROFILE — read-only from GitHub ── */}
             {activeSection === 'profile' && (
@@ -365,6 +589,357 @@ export default function Settings() {
                         <span className="text-[10px]">{size}</span>
                       </button>
                     ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ── AI & OPENROUTER KEY ── */}
+            {activeSection === 'ai' && (
+              <>
+                <div>
+                  <h2 className="text-base font-semibold text-white mb-1">AI & OpenRouter API Settings</h2>
+                  <p className="text-sm" style={{ color: '#64748b' }}>
+                    Configure your OpenRouter API key to power AI commit insights, note generation, and automated tasks.
+                  </p>
+                </div>
+
+                <div
+                  className="card relative overflow-hidden p-6"
+                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.2)' }}
+                >
+                  <div
+                    className="absolute top-0 left-0 right-0 h-px"
+                    style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }}
+                  />
+                  <div className="flex items-center justify-between mb-6">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 border border-[#4FC3F7]/30 text-[#4FC3F7]">
+                        <KeyRound size={20} />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">OpenRouter API Key</h3>
+                        <p className="text-xs text-[#64748b]">
+                          {openrouterKey ? 'API Key configured & ready for AI requests' : 'No key set — AI features will prompt for key'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${openrouterKey ? 'border-[#A5D6A7]/30 bg-[#A5D6A7]/10 text-[#A5D6A7]' : 'border-[#FFAB40]/30 bg-[#FFAB40]/10 text-[#FFAB40]'}`}>
+                      {openrouterKey ? 'Active' : 'Missing'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-4 mb-6">
+                    <div>
+                      <label className="text-xs font-semibold text-[#cbd5e1] block mb-2">API Key</label>
+                      <div className="relative max-w-md">
+                        <input
+                          type={showOpenrouterKey ? 'text' : 'password'}
+                          value={openrouterKey}
+                          onChange={(e) => setOpenrouterKey(e.target.value)}
+                          placeholder="sk-or-v1-..."
+                          className="input w-full pr-10 font-mono text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowOpenrouterKey(!showOpenrouterKey)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748b] hover:text-white"
+                        >
+                          {showOpenrouterKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#000000] border border-[#27272B] flex items-center justify-between text-xs text-[#94a3b8] max-w-md">
+                      <span>Don't have an OpenRouter Key?</span>
+                      <a
+                        href="https://openrouter.ai/keys"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[#4FC3F7] hover:underline flex items-center gap-1 font-semibold"
+                      >
+                        Get Free Key <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-3">
+                    <button
+                      onClick={handleSaveOpenrouterKey}
+                      disabled={savingKey}
+                      className="btn-primary text-xs py-2 px-4 cursor-pointer"
+                      style={{ background: '#4FC3F7', color: '#000' }}
+                    >
+                      {savingKey ? (
+                        <span className="flex items-center gap-1.5">
+                          <Loader2 size={13} className="animate-spin" />
+                          Testing & Saving Key...
+                        </span>
+                      ) : (
+                        'Save & Connect API Key'
+                      )}
+                    </button>
+
+                    {openrouterKey && (
+                      <button
+                        onClick={() => { setOpenrouterKey(''); store.setOpenRouterKey(''); setToast({ msg: 'API key cleared.', type: 'info' }); }}
+                        className="btn-secondary text-xs py-2 px-4 text-[#EF9A9A] border border-[#EF9A9A]/30 hover:bg-[#EF9A9A]/10 cursor-pointer"
+                      >
+                        Clear Key
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ── EMAIL NOTIFICATIONS & CONTROLS ── */}
+            {activeSection === 'email' && (
+              <>
+                <div className="flex items-center justify-between mb-5">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-white tracking-tight mb-1.5">Email Notifications & Controls</h2>
+                    <p className="text-xs text-[#94a3b8] leading-relaxed tracking-wide">
+                      Configure transactional email preferences & schedule rules (Auto-saved on change)
+                    </p>
+                  </div>
+                  <span className="text-xs px-3.5 py-1.5 rounded-full bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30 font-mono font-bold tracking-wider shadow-sm">
+                    ⚡ Auto-save Active
+                  </span>
+                </div>
+
+                {/* Notification Controls Center */}
+                <div
+                  className="card relative overflow-hidden p-6 md:p-7 space-y-6"
+                  style={{ boxShadow: '0 0 0 1px #27272B' }}
+                >
+                  {/* Master Switch */}
+                  <div className="flex items-center justify-between pb-6 border-b border-[#27272B]">
+                    <div className="flex items-center gap-4">
+                      <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm">
+                        <Bell size={20} />
+                      </div>
+                      <div className="space-y-0.5">
+                        <h3 className="text-base font-bold text-white tracking-tight">Master Email Notifications Switch</h3>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed font-normal">Global control to pause or enable all email dispatches across channels</p>
+                      </div>
+                    </div>
+                    <Toggle
+                      value={emailNotifs.masterEnabled}
+                      onChange={(val) => updateEmailNotifs('masterEnabled', val)}
+                    />
+                  </div>
+
+                  {/* Channel Controls (2-column layout utilizing right side space) */}
+                  <div className="space-y-4 pt-1">
+                    <span className="text-xs uppercase font-bold tracking-widest text-[#94a3b8] block">Notification Control Center</span>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Task Email Control */}
+                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#CE93D8]/10 text-[#CE93D8] flex-shrink-0">
+                            <CheckSquare size={18} />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-white tracking-tight">Task & Kanban Alerts</span>
+                              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.tasksEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
+                                {emailNotifs.masterEnabled && emailNotifs.tasksEmail ? 'Active' : 'Disabled'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends email notifications on task assignments, due dates, or status updates</p>
+                          </div>
+                        </div>
+                        <Toggle
+                          value={emailNotifs.masterEnabled && emailNotifs.tasksEmail}
+                          disabled={!emailNotifs.masterEnabled}
+                          onChange={(val) => updateEmailNotifs('tasksEmail', val)}
+                        />
+                      </div>
+
+                      {/* Calendar Email Control */}
+                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] flex-shrink-0">
+                            <Calendar size={18} />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-white tracking-tight">Calendar Events Alerts</span>
+                              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.calendarEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
+                                {emailNotifs.masterEnabled && emailNotifs.calendarEmail ? 'Active' : 'Disabled'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends email reminders for manual and AI-scheduled calendar events</p>
+                          </div>
+                        </div>
+                        <Toggle
+                          value={emailNotifs.masterEnabled && emailNotifs.calendarEmail}
+                          disabled={!emailNotifs.masterEnabled}
+                          onChange={(val) => updateEmailNotifs('calendarEmail', val)}
+                        />
+                      </div>
+
+                      {/* AI Report Email Control */}
+                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#FFAB40]/10 text-[#FFAB40] flex-shrink-0">
+                            <Bot size={18} />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-white tracking-tight">AI Insights & Reports</span>
+                              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.aiReportEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
+                                {emailNotifs.masterEnabled && emailNotifs.aiReportEmail ? 'Active' : 'Disabled'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends GitHub repository commit summaries and AI analytics reports</p>
+                          </div>
+                        </div>
+                        <Toggle
+                          value={emailNotifs.masterEnabled && emailNotifs.aiReportEmail}
+                          disabled={!emailNotifs.masterEnabled}
+                          onChange={(val) => updateEmailNotifs('aiReportEmail', val)}
+                        />
+                      </div>
+
+                      {/* Habit Reminder Control */}
+                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#A5D6A7]/10 text-[#A5D6A7] flex-shrink-0">
+                            <Zap size={18} />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-bold text-white tracking-tight">Habit Fill Reminders</span>
+                              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.habitReminderEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
+                                {emailNotifs.masterEnabled && emailNotifs.habitReminderEmail ? 'Active' : 'Disabled'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends daily reminder emails to log and maintain active habit streaks</p>
+                          </div>
+                        </div>
+                        <Toggle
+                          value={emailNotifs.masterEnabled && emailNotifs.habitReminderEmail}
+                          disabled={!emailNotifs.masterEnabled}
+                          onChange={(val) => updateEmailNotifs('habitReminderEmail', val)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Category-Specific Reminder Frequency & Timing Controls */}
+                <div className="card p-6 md:p-7 space-y-6" style={{ boxShadow: '0 0 0 1px #27272B' }}>
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm">
+                      <Clock size={20} />
+                    </div>
+                    <div className="space-y-0.5">
+                      <h3 className="text-base font-bold text-white tracking-tight">Reminder Controls & Category Schedules</h3>
+                      <p className="text-xs text-[#cbd5e1] leading-relaxed">Configure specific reminder timing and frequency (1, 2, or 3 times a day or lead days)</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-6 pt-1">
+                    {/* Target Email Input */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-[#cbd5e1] uppercase tracking-wider block">Target Notification Email</label>
+                      <input
+                        type="email"
+                        value={emailNotifs.targetEmail || ''}
+                        onChange={(e) => updateEmailNotifs('targetEmail', e.target.value)}
+                        className="input text-sm font-medium w-full py-3 px-4 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                        placeholder="sugan.nerd@gmail.com"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Habit Tracker Reminders Frequency */}
+                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
+                        <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
+                          <Zap size={16} className="text-[#A5D6A7]" />
+                          Habit Tracker Reminders
+                        </label>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed">How often to remind for logging daily habits</p>
+                        <select
+                          value={emailNotifs.habitReminderFreq || '1_a_day'}
+                          onChange={(e) => updateEmailNotifs('habitReminderFreq', e.target.value)}
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                        >
+                          <option value="1_a_day">1 time a day (Daily Evening)</option>
+                          <option value="2_a_day">2 times a day (Morning & Evening)</option>
+                          <option value="3_a_day">3 times a day (Morning, Midday & Night)</option>
+                          <option value="every_2_days">Every 2 days</option>
+                          <option value="every_3_days">Every 3 days</option>
+                        </select>
+                      </div>
+
+                      {/* Task & Kanban Reminders Timing */}
+                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
+                        <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
+                          <CheckSquare size={16} className="text-[#CE93D8]" />
+                          Task Deadline Reminders
+                        </label>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed">When and how often to send task due reminders</p>
+                        <select
+                          value={emailNotifs.taskReminderFreq || '1_day_before'}
+                          onChange={(e) => updateEmailNotifs('taskReminderFreq', e.target.value)}
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                        >
+                          <option value="same_day">On due date (Same day)</option>
+                          <option value="1_day_before">1 day before due date</option>
+                          <option value="2_days_before">2 days before due date</option>
+                          <option value="3_days_before">3 days before due date</option>
+                          <option value="2_times_a_day">2 times a day (Morning & Evening)</option>
+                          <option value="3_times_a_day">3 times a day (Morning, Midday & Evening)</option>
+                        </select>
+                      </div>
+
+                      {/* Calendar Reminders Timing */}
+                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
+                        <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
+                          <Calendar size={16} className="text-[#4FC3F7]" />
+                          Calendar Event Lead Time
+                        </label>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed">Lead time before event start time</p>
+                        <select
+                          value={emailNotifs.calendarReminderTiming || '15_min'}
+                          onChange={(e) => updateEmailNotifs('calendarReminderTiming', e.target.value)}
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                        >
+                          <option value="at_time">At exact event start time</option>
+                          <option value="15_min">15 minutes before</option>
+                          <option value="30_min">30 minutes before</option>
+                          <option value="1_hour">1 hour before</option>
+                          <option value="1_day">1 day before</option>
+                          <option value="2_days">2 days before</option>
+                          <option value="3_days">3 days before</option>
+                        </select>
+                      </div>
+
+                      {/* AI Analytics & Reports Frequency */}
+                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
+                        <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
+                          <Bot size={16} className="text-[#FFAB40]" />
+                          AI Analytics Report Schedule
+                        </label>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed">Automated report email schedule</p>
+                        <select
+                          value={emailNotifs.aiReportFreq || 'daily'}
+                          onChange={(e) => updateEmailNotifs('aiReportFreq', e.target.value)}
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                        >
+                          <option value="daily">1 time a day (Daily summary)</option>
+                          <option value="2_times_a_day">2 times a day</option>
+                          <option value="3_times_a_day">3 times a day</option>
+                          <option value="every_2_days">Every 2 days</option>
+                          <option value="every_3_days">Every 3 days</option>
+                          <option value="weekly">Weekly summary</option>
+                        </select>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </>

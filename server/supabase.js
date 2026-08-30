@@ -3,6 +3,10 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const supabaseUrl = process.env.SUPABASE_URL || 'https://avowjxsrvcfpzcougayr.supabase.co';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF2b3dqeHNydmNmcHpjb3VnYXlyIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4MDM3OTE4OCwiZXhwIjoyMDk1OTU1MTg4fQ.brZwTPZ7Tw0OfIMVDBWurSZpbQmPT7JxZBOGS5-szvI';
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+if (!supabaseKey) {
+  console.warn('WARNING: SUPABASE_SERVICE_ROLE_KEY is not set in process.env!');
+}
+
+export const supabase = createClient(supabaseUrl, supabaseKey || '');

@@ -4,6 +4,7 @@ import axios from 'axios';
 import { supabase } from '../supabase';
 import { store } from '../store';
 import TopBar from '../components/TopBar';
+import { API_BASE_URL } from '../config';
 
 const iconMap = {
   PushEvent: GitCommit,
@@ -228,7 +229,7 @@ export default function Dashboard() {
       setTokenMissing(false);
       const token = await getProviderToken();
       if (!token) { setTokenMissing(true); setLoading(false); return; }
-      const res = await axios.get('http://localhost:5000/api/github/dashboard', {
+      const res = await axios.get(`${API_BASE_URL}/api/github/dashboard`, {
         headers: { 'x-provider-token': token }
       });
       setDbData(res.data);
@@ -245,7 +246,7 @@ export default function Dashboard() {
       setHeatmapLoading(true);
       const token = await getProviderToken();
       if (!token) return;
-      const res = await axios.get('http://localhost:5000/api/github/heatmap', {
+      const res = await axios.get(`${API_BASE_URL}/api/github/heatmap`, {
         headers: { 'x-provider-token': token }
       });
       setHeatmapGrid(res.data.grid || []);

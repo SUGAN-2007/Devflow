@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2, ShieldCheck } from 'lucide-react';
+import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2, ShieldCheck, Mail, CheckCircle2 } from 'lucide-react';
 import axios from 'axios';
 import TopBar from '../components/TopBar';
+import { API_BASE_URL } from '../config';
 
 export default function GitHubAnalytics() {
   const [profile, setProfile] = useState(null);
@@ -11,8 +12,35 @@ export default function GitHubAnalytics() {
   const [loading, setLoading] = useState(true);
   const [commitsLoading, setCommitsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailToast, setEmailToast] = useState(null);
 
   const providerToken = localStorage.getItem('provider_token') || '';
+
+  const handleSendEmailReport = async () => {
+    setSendingEmail(true);
+    try {
+      const summaryText = localStorage.getItem('devflow_ai_summary') || '';
+      const res = await axios.post(`${API_BASE_URL}/api/email/send-github-report`, {
+        username: profile?.username || 'Developer',
+        profile,
+        repos,
+        commits,
+        summary: summaryText,
+        recipientEmail: 'sugan.nerd@gmail.com'
+      });
+      if (res.data?.success) {
+        setEmailToast('GitHub activity report sent to sugan.nerd@gmail.com!');
+        setTimeout(() => setEmailToast(null), 4000);
+      }
+    } catch (err) {
+      console.error('Error sending report email:', err);
+      setEmailToast('Failed to send email report.');
+      setTimeout(() => setEmailToast(null), 4000);
+    } finally {
+      setSendingEmail(false);
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -21,10 +49,10 @@ export default function GitHubAnalytics() {
 
       // Fetch profile & repos in parallel
       const [profileRes, reposRes] = await Promise.all([
-        axios.get('http://localhost:5000/api/github/profile', {
+        axios.get(`${API_BASE_URL}/api/github/profile`, {
           headers: { 'x-provider-token': providerToken }
         }),
-        axios.get('http://localhost:5000/api/github/repos', {
+        axios.get(`${API_BASE_URL}/api/github/repos`, {
           headers: { 'x-provider-token': providerToken }
         })
       ]);
@@ -58,7 +86,7 @@ export default function GitHubAnalytics() {
       if (!selectedRepo) return;
       try {
         setCommitsLoading(true);
-        const res = await axios.get(`http://localhost:5000/api/github/commits?repo=${selectedRepo.full_name}`, {
+        const res = await axios.get(`${API_BASE_URL}/api/github/commits?repo=${selectedRepo.full_name}`, {
           headers: { 'x-provider-token': providerToken }
         });
         setCommits(res.data);
@@ -79,16 +107,36 @@ export default function GitHubAnalytics() {
         title="GitHub Analytics"
         subtitle="Real-time contribution timelines, repository statuses, and analytics"
         actions={
-          <button
-            onClick={fetchData}
-            disabled={loading}
-            className="btn-primary flex items-center gap-2 transition-all duration-300 disabled:opacity-50"
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            Sync Dashboard
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleSendEmailReport}
+              disabled={sendingEmail}
+              className="btn-secondary flex items-center gap-2 text-xs py-2 px-3 border border-[#A5D6A7]/30 bg-[#A5D6A7]/10 text-[#A5D6A7] hover:bg-[#A5D6A7]/20 cursor-pointer"
+              title="Send report email to sugan.nerd@gmail.com"
+            >
+              <Mail size={14} className={sendingEmail ? 'animate-spin' : ''} />
+              <span>{sendingEmail ? 'Sending...' : 'Email Report'}</span>
+            </button>
+            <button
+              onClick={fetchData}
+              disabled={loading}
+              className="btn-primary flex items-center gap-2 transition-all duration-300 disabled:opacity-50 text-xs py-2 px-3"
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              Sync Dashboard
+            </button>
+          </div>
         }
       />
+
+      {emailToast && (
+        <div className="px-8 pt-3">
+          <div className="px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 font-medium bg-[#A5D6A7]/15 border border-[#A5D6A7]/30 text-[#A5D6A7]">
+            <CheckCircle2 size={14} />
+            <span>{emailToast}</span>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto p-8 space-y-6">
         {/* Error State */}

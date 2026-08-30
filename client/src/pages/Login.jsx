@@ -82,18 +82,6 @@ export default function Login() {
             </svg>
             Continue with GitHub
           </button>
-
-          {/* GitLab Button */}
-          <button
-            onClick={() => handleOAuthLogin('gitlab')}
-            disabled={loading}
-            className="w-full h-12 rounded-xl flex items-center justify-center gap-3 font-semibold text-sm transition-all duration-300 bg-[#161619] text-[#FC6D26] hover:bg-[#1C1C20] hover:text-[#ff7f41] hover:shadow-[0_0_20px_rgba(252,109,38,0.2)] border border-[#FC6D26]/20 disabled:opacity-50 active:scale-[0.98] cursor-pointer"
-          >
-            <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-              <path d="M22.65 14.39L12 22.13 1.35 14.39a.833.833 0 01-.3-.92l2.35-7.24a.833.833 0 01.79-.58h3.94l2.76 8.47 2.76-8.47h3.94a.833.833 0 01.79.58l2.35 7.24a.833.833 0 01-.3.92z" />
-            </svg>
-            Continue with GitLab
-          </button>
         </div>
 
         {/* Footer badges */}
