@@ -199,6 +199,8 @@ export default function Dashboard() {
   const [showAddTask, setShowAddTask] = useState(false);
   const [newTaskLabel, setNewTaskLabel] = useState('');
 
+  const [sessionCompletedIds, setSessionCompletedIds] = useState(new Set());
+
   // Listen for store updates from other tabs/pages
   useEffect(() => {
     const onStorage = (e) => {
@@ -210,6 +212,18 @@ export default function Dashboard() {
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Fetch tasks from DB on mount
+  useEffect(() => {
+    store.apiGet('/api/tasks', () => store.getTasks())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setTasks(data);
+          store.setTasks(data);
+        }
+      })
+      .catch((err) => console.warn('Failed to load tasks in Dashboard:', err.message));
   }, []);
 
   // ---- Auth token helper ----
@@ -263,27 +277,59 @@ export default function Dashboard() {
   }, [fetchDashboardData, fetchHeatmap]);
 
   // ---- Task helpers ----
-  // "To Do" column tasks shown as today's checklist; toggling moves them to Done
-  const todoTasks = tasks.filter((t) => t.colId === 'todo' || !t.colId);
-  const doneTasks = tasks.filter((t) => t.colId === 'done');
+  // Checklist shows actionable tasks (todo / in-progress) and items checked off during this session
   const allTasks = tasks;
+  const checklistTasks = tasks.filter((t) => t.colId === 'todo' || t.colId === 'in-progress' || !t.colId || sessionCompletedIds.has(t.id));
+  const doneTasks = tasks.filter((t) => t.colId === 'done');
 
   const toggleTask = (id) => {
-    const updated = tasks.map((t) =>
-      t.id === id ? { ...t, colId: t.colId === 'done' ? 'todo' : 'done' } : t
-    );
+    let movedTask = null;
+    const updated = tasks.map((t) => {
+      if (t.id === id) {
+        const nextCol = t.colId === 'done' ? 'todo' : 'done';
+        movedTask = { ...t, colId: nextCol };
+        return movedTask;
+      }
+      return t;
+    });
+
+    setSessionCompletedIds((prev) => {
+      const nextSet = new Set(prev);
+      if (movedTask?.colId === 'done') {
+        nextSet.add(id);
+      } else {
+        nextSet.delete(id);
+      }
+      return nextSet;
+    });
+
     store.setTasks(updated);
     setTasks(updated);
+
+    if (movedTask) {
+      store.apiPut(`/api/tasks/${id}`, movedTask).catch((err) => console.warn('Failed to update task:', err.message));
+    }
   };
 
   const addQuickTask = () => {
     if (!newTaskLabel.trim()) return;
-    const updated = [...tasks, { id: `t${Date.now()}`, title: newTaskLabel.trim(), priority: 'medium', tags: [], assignee: 'JD', colId: 'todo' }];
+    const newTask = {
+      id: `t${Date.now()}`,
+      title: newTaskLabel.trim(),
+      priority: 'medium',
+      tags: [],
+      assignee: 'JD',
+      colId: 'todo',
+      createdAt: new Date().toISOString()
+    };
+    const updated = [...tasks, newTask];
     store.setTasks(updated);
     setTasks(updated);
     setNewTaskLabel('');
     setShowAddTask(false);
     showToast('Task added!');
+
+    store.apiPost('/api/tasks', newTask).catch((err) => console.warn('Failed to save quick task:', err.message));
   };
 
   // ---- Habit helpers ----
@@ -451,11 +497,15 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {allTasks.length === 0 ? (
-                    <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No tasks yet. Add some from the Tasks page!</p>
+                  {checklistTasks.length === 0 ? (
+                    allTasks.length > 0 ? (
+                      <p className="text-xs text-center py-4 font-medium" style={{ color: 'var(--color-accent-green)' }}>All tasks completed! Great job.</p>
+                    ) : (
+                      <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No tasks yet. Add some from the Tasks page!</p>
+                    )
                   ) : (
                     <div className="space-y-2.5 max-h-[180px] overflow-y-auto pr-1">
-                      {allTasks.slice(0, 8).map((t) => {
+                      {checklistTasks.slice(0, 8).map((t) => {
                         const isDone = t.colId === 'done';
                         return (
                           <button key={t.id} onClick={() => toggleTask(t.id)}

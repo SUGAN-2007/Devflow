@@ -266,7 +266,7 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
 }
 
 export default function Tasks() {
-  const [columns, setColumns] = useState(() => buildColumns([]));
+  const [columns, setColumns] = useState(() => buildColumns(store.getTasks()));
   const [addingTo, setAddingTo] = useState(null);
   const [filter, setFilter] = useState('All');
   const [showFilter, setShowFilter] = useState(false);
@@ -333,37 +333,51 @@ export default function Tasks() {
     recognition.start();
   };
 
-  // Fetch initial tasks
+  // Fetch initial tasks from remote DB or fallback to store
   useEffect(() => {
-    store.apiPost('/api/tasks/sync', { tasks: [] })
-      .then(() => {
-        setColumns(buildColumns([]));
+    const local = store.getTasks();
+    if (local && local.length > 0) {
+      setColumns(buildColumns(local));
+    }
+    store.apiGet('/api/tasks', () => store.getTasks())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setColumns(buildColumns(data));
+          store.setTasks(data);
+        } else if (local && local.length > 0) {
+          store.apiPost('/api/tasks/sync', { tasks: local }).catch(() => {});
+        }
       })
-      .catch(() => {
-        setColumns(buildColumns([]));
+      .catch((err) => {
+        console.warn('Failed to load tasks from DB:', err.message);
       });
   }, []);
 
-  // Persist to store whenever columns change
+  // Listen for storage events across tabs
   useEffect(() => {
-    if (columns.some((c) => c.tasks.length > 0)) {
-      store.setTasks(flattenColumns(columns));
-    }
-  }, [columns]);
+    const onStorage = (e) => {
+      if (!e || e.key === 'devflow_tasks') {
+        setColumns(buildColumns(store.getTasks()));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const totalTasks = columns.reduce((s, c) => s + c.tasks.length, 0);
   const doneTasks = columns.find((c) => c.id === 'done')?.tasks.length ?? 0;
 
   const addTask = async (colId, task) => {
-    const taskWithTime = { ...task, createdAt: task.createdAt || new Date().toISOString() };
-    setColumns((prev) => prev.map((c) => c.id === colId ? { ...c, tasks: [...c.tasks, taskWithTime] } : c));
+    const taskWithTime = { ...task, colId, createdAt: task.createdAt || new Date().toISOString() };
+    setColumns((prev) => {
+      const next = prev.map((c) => c.id === colId ? { ...c, tasks: [...c.tasks, taskWithTime] } : c);
+      store.setTasks(flattenColumns(next));
+      return next;
+    });
     setAddingTo(null);
 
     try {
-      await store.apiPost('/api/tasks', {
-        ...taskWithTime,
-        colId,
-      });
+      await store.apiPost('/api/tasks', taskWithTime);
     } catch (err) {
       console.warn('Failed to save task to DB:', err.message);
     }
@@ -380,20 +394,24 @@ export default function Tasks() {
         return c;
       });
       const updatedCols = next.map((c) => c.id === toId && moved ? { ...c, tasks: [...c.tasks, { ...moved, colId: toId }] } : c);
-      
-      if (moved) {
-        store.apiPut(`/api/tasks/${taskId}`, {
-          ...moved,
-          colId: toId,
-        }).catch((err) => console.warn('Failed to move task in DB:', err.message));
-      }
-      
+      store.setTasks(flattenColumns(updatedCols));
       return updatedCols;
     });
+    
+    if (moved) {
+      store.apiPut(`/api/tasks/${taskId}`, {
+        ...moved,
+        colId: toId,
+      }).catch((err) => console.warn('Failed to move task in DB:', err.message));
+    }
   };
 
   const deleteTask = async (taskId, colId) => {
-    setColumns((prev) => prev.map((c) => c.id === colId ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) } : c));
+    setColumns((prev) => {
+      const next = prev.map((c) => c.id === colId ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) } : c);
+      store.setTasks(flattenColumns(next));
+      return next;
+    });
     try {
       await store.apiDelete(`/api/tasks/${taskId}`);
     } catch (err) {
@@ -459,6 +477,7 @@ export default function Tasks() {
         return added.length > 0 ? { ...c, tasks: [...c.tasks, ...added] } : c;
       });
       const flat = flattenColumns(next);
+      store.setTasks(flat);
       store.apiPost('/api/tasks/sync', { tasks: flat })
         .catch((err) => console.warn('Failed to sync AI tasks to DB:', err.message));
       return next;
