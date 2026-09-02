@@ -190,10 +190,33 @@ export default function Dashboard() {
 
   // ---- Real tasks from the Tasks page (via shared store) ----
   const [tasks, setTasks] = useState(() => store.getTasks());
-  const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
+  
+  const getInitialHabits = () => {
+    try {
+      const saved = localStorage.getItem('gl_habits2');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [
+      { id: "h1", name: "Sleep 7 hrs", emoji: "😴", color: "var(--color-accent-cyan)", target: "7h | 7" },
+      { id: "h2", name: "3L Water", emoji: "💧", color: "var(--color-accent-green)", target: "3L | 7" },
+      { id: "h3", name: "10,000 Steps", emoji: "🚶", color: "var(--color-accent-orange)", target: "10k | 7" },
+      { id: "h4", name: "Workout 30 mins", emoji: "💪", color: "var(--color-accent-purple)", target: "30m | 4" },
+    ];
+  };
 
-  // ---- Real habits from HabitTracker page ----
-  const [habits, setHabits] = useState(() => store.getHabits());
+  const getInitialLogs = () => {
+    try {
+      const saved = localStorage.getItem('gl_logs2');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {};
+  };
+
+  const [habitsList, setHabitsList] = useState(getInitialHabits);
+  const [habitLogs, setHabitLogs] = useState(getInitialLogs);
 
   // ---- Quick-add task on dashboard ----
   const [showAddTask, setShowAddTask] = useState(false);
@@ -205,7 +228,12 @@ export default function Dashboard() {
   useEffect(() => {
     const onStorage = (e) => {
       setTasks(store.getTasks());
-      setHabits(store.getHabits());
+      if (!e || e.key === 'gl_habits2') {
+        setHabitsList(getInitialHabits());
+      }
+      if (!e || e.key === 'gl_logs2') {
+        setHabitLogs(getInitialLogs());
+      }
       if (!e || e.key === 'devflow_ai_summary') {
         setAiSummary(store.getAiSummary());
       }
@@ -214,7 +242,7 @@ export default function Dashboard() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Fetch tasks from DB on mount
+  // Fetch tasks and habits from DB on mount
   useEffect(() => {
     store.apiGet('/api/tasks', () => store.getTasks())
       .then((data) => {
@@ -224,6 +252,20 @@ export default function Dashboard() {
         }
       })
       .catch((err) => console.warn('Failed to load tasks in Dashboard:', err.message));
+
+    Promise.all([
+      store.apiGet('/api/habits', () => getInitialHabits()),
+      store.apiGet('/api/settings', () => ({}))
+    ]).then(([habitsData, settingsData]) => {
+      if (Array.isArray(habitsData) && habitsData.length > 0) {
+        setHabitsList(habitsData);
+        localStorage.setItem('gl_habits2', JSON.stringify(habitsData));
+      }
+      if (settingsData?.habit_logs) {
+        setHabitLogs(prev => ({ ...prev, ...settingsData.habit_logs }));
+        localStorage.setItem('gl_logs2', JSON.stringify({ ...getInitialLogs(), ...settingsData.habit_logs }));
+      }
+    }).catch((err) => console.warn('Failed to load habits in Dashboard:', err.message));
   }, []);
 
   // ---- Auth token helper ----
@@ -277,10 +319,8 @@ export default function Dashboard() {
   }, [fetchDashboardData, fetchHeatmap]);
 
   // ---- Task helpers ----
-  // Checklist shows actionable tasks (todo / in-progress) and items checked off during this session
   const allTasks = tasks;
   const checklistTasks = tasks.filter((t) => t.colId === 'todo' || t.colId === 'in-progress' || !t.colId || sessionCompletedIds.has(t.id));
-  const doneTasks = tasks.filter((t) => t.colId === 'done');
 
   const toggleTask = (id) => {
     let movedTask = null;
@@ -332,13 +372,29 @@ export default function Dashboard() {
     store.apiPost('/api/tasks', newTask).catch((err) => console.warn('Failed to save quick task:', err.message));
   };
 
-  // ---- Habit helpers ----
-  // Today's completions: index 3*7 + todayIdx (week 4, current day)
-  const todayHabitProgress = habits.map((h) => {
-    const todayFlatIdx = 3 * 7 + todayIdx;
-    const done = h.completions?.[todayFlatIdx] || false;
-    return { ...h, todayDone: done };
-  });
+  // ---- Habit helpers (matching Today's Log) ----
+  const getTodayKey = () => new Date().toISOString().split("T")[0];
+
+  const toggleHabitToday = async (habitId) => {
+    const todayKey = getTodayKey();
+    const currentDayLog = habitLogs[todayKey] || {};
+    const isDone = !currentDayLog[habitId];
+    const updatedDayLog = { ...currentDayLog, [habitId]: isDone };
+    const updatedLogs = { ...habitLogs, [todayKey]: updatedDayLog };
+
+    setHabitLogs(updatedLogs);
+    localStorage.setItem('gl_logs2', JSON.stringify(updatedLogs));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'gl_logs2' }));
+
+    try {
+      await store.apiPost('/api/settings', { habitLogs: updatedLogs });
+    } catch (err) {
+      console.warn('Failed to sync habit log to DB:', err.message);
+    }
+  };
+
+  const todayHabitsDoneCount = habitsList.filter(h => (habitLogs[getTodayKey()] || {})[h.id]).length;
+  const todayHabitsPct = habitsList.length > 0 ? Math.round((todayHabitsDoneCount / habitsList.length) * 100) : 0;
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
@@ -364,104 +420,63 @@ export default function Dashboard() {
               fetchDashboardData();
               fetchHeatmap();
             }}>
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              Sync Stats
+              <RefreshCw size={14} className={loading || heatmapLoading ? 'animate-spin' : ''} /> Refresh
             </button>
           </>
         }
       />
 
       <div className="flex-1 overflow-y-auto p-8 space-y-6">
-        {/* Loading */}
-        {loading && (
-          <div className="flex flex-col items-center justify-center py-40 gap-3">
-            <RefreshCw size={24} className="text-[#4FC3F7] animate-spin" />
-            <p className="text-xs text-[#64748b]">Loading synchronized workspace details...</p>
+        {tokenMissing && (
+          <div className="card text-center py-10 border border-[#FFAB40]/20 bg-[#FFAB40]/5 rounded-xl">
+            <p className="text-sm font-semibold text-white mb-2">GitHub integration token missing</p>
+            <p className="text-xs text-[#64748b] mb-4">Please log in again through GitHub to sync activities.</p>
           </div>
         )}
 
-        {/* Token missing warning */}
-        {!loading && tokenMissing && (
-          <div className="flex flex-col items-center justify-center py-24 gap-4">
-            <div className="w-12 h-12 rounded-xl flex items-center justify-center border border-[#FFAB40]/20 bg-[#FFAB40]/5">
-              <AlertCircle size={22} className="text-[#FFAB40]" />
-            </div>
-            <div className="text-center">
-              <p className="text-sm font-semibold text-white mb-1">GitHub token not found</p>
-              <p className="text-xs text-[#64748b] max-w-xs">Your session doesn't have a GitHub access token. Please sign out and log in again.</p>
-            </div>
-            <button onClick={() => supabase.auth.signOut()} className="btn-primary text-xs px-4 py-2">
-              Sign out &amp; reconnect
-            </button>
-          </div>
-        )}
-
-        {!loading && (
+        {!tokenMissing && (
           <>
             {/* Stat Cards */}
             <div className="grid grid-cols-4 gap-4">
-              {stats.map((s) => (
+              {stats.map((s, idx) => (
                 <div key={s.label} className="card relative overflow-hidden"
-                  style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${s.color} 15%, transparent)` }}>
+                  style={{
+                    boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${s.color} 20%, transparent)`,
+                    animationDelay: `${idx * 60}ms`,
+                  }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: `linear-gradient(90deg, transparent, ${s.color}, transparent)` }} />
-                  <div className="absolute -top-4 -right-4 w-20 h-20 rounded-full pointer-events-none"
-                    style={{ background: `radial-gradient(circle, color-mix(in srgb, ${s.color} 8%, transparent) 0%, transparent 70%)` }} />
-                  <p className="text-xs font-medium" style={{ color: '#64748b' }}>{s.label}</p>
-                  <p className="text-3xl font-bold text-white mt-2 mb-1">{s.value}</p>
-                  <span className="text-xs font-medium px-1.5 py-0.5 rounded"
-                    style={{ background: `color-mix(in srgb, ${s.color} 10%, transparent)`, color: s.color }}>
-                    {s.change}
-                  </span>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs" style={{ color: '#64748b' }}>{s.label}</span>
+                    <span className="badge" style={{ background: `color-mix(in srgb, ${s.color} 10%, transparent)`, color: s.color, border: `1px solid color-mix(in srgb, ${s.color} 20%, transparent)` }}>
+                      {s.change}
+                    </span>
+                  </div>
+                  <p className="text-2xl font-bold text-white tracking-tight">{s.value}</p>
                 </div>
               ))}
             </div>
 
+            {/* Main grid */}
             <div className="grid grid-cols-3 gap-6">
-              {/* Activity Feed */}
-              <div className="col-span-1 card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 15%, transparent)' }}>
-                <div className="absolute top-0 left-0 right-0 h-px"
-                  style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
-                <h3 className="text-sm font-semibold text-white mb-4">Live Activity Feed</h3>
-                <div className="space-y-4 max-h-[380px] overflow-y-auto pr-1">
-                  {!dbData?.activity || dbData.activity.length === 0 ? (
-                    <div className="text-center py-10 text-xs text-[#64748b]">No recent git activities found.</div>
-                  ) : (
-                    dbData.activity.map((a, i) => {
-                      const Icon = iconMap[a.type] || GitCommit;
-                      return (
-                        <div key={i} className="flex items-start gap-3 group">
-                          <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-                            style={{ background: 'color-mix(in srgb, var(--color-accent-cyan) 10%, transparent)' }}>
-                            <Icon size={12} style={{ color: 'var(--color-accent-cyan)' }} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs" style={{ color: '#cbd5e1' }}>
-                              {a.text}{' '}
-                              <span className="font-semibold text-white">{a.repo}</span>
-                            </p>
-                            <p className="text-[10px] mt-1" style={{ color: '#64748b' }}>{a.time}</p>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Center: AI Insight + Heatmap */}
-              <div className="col-span-1 space-y-4">
-                {/* AI Summary */}
+              {/* Left 2 cols */}
+              <div className="col-span-2 space-y-4">
+                {/* AI Summary Banner */}
                 <div className="card relative overflow-hidden"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
-                  <div className="flex items-center gap-2 mb-3">
-                    <Sparkles size={14} style={{ color: 'var(--color-accent-purple)' }} />
-                    <h3 className="text-sm font-semibold text-white">AI Assistant</h3>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-md flex items-center justify-center"
+                        style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)' }}>
+                        <Sparkles size={13} style={{ color: 'var(--color-accent-purple)' }} />
+                      </div>
+                      <h3 className="text-xs font-semibold text-white">Daily AI Insight</h3>
+                    </div>
+                    <span className="text-[10px] text-[#64748b]">Summary</span>
                   </div>
-                  
-                  <p className="text-xs leading-relaxed text-[#cbd5e1] font-medium italic">
+                  <p className="text-xs leading-relaxed text-[#cbd5e1] italic">
                     {aiSummary ? `"${aiSummary}"` : 'No insights generated yet. Go to the AI Summary page to generate.'}
                   </p>
                 </div>
@@ -477,12 +492,11 @@ export default function Dashboard() {
                   </div>
                   <CommitHeatmap grid={heatmapGrid} />
                 </div>
-
               </div>
 
-              {/* Right: Tasks + Habits */}
+              {/* Right Col: Tasks + Habits */}
               <div className="col-span-1 space-y-4">
-                {/* Today's Checklist — from Tasks page */}
+                {/* Today's Checklist */}
                 <div className="card relative overflow-hidden"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-green) 15%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
@@ -497,31 +511,23 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {checklistTasks.length === 0 ? (
-                    allTasks.length > 0 ? (
-                      <p className="text-xs text-center py-4 font-medium" style={{ color: 'var(--color-accent-green)' }}>All tasks completed! Great job.</p>
-                    ) : (
-                      <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No tasks yet. Add some from the Tasks page!</p>
-                    )
-                  ) : (
-                    <div className="space-y-2.5 max-h-[180px] overflow-y-auto pr-1">
-                      {checklistTasks.slice(0, 8).map((t) => {
-                        const isDone = t.colId === 'done';
-                        return (
-                          <button key={t.id} onClick={() => toggleTask(t.id)}
-                            className="flex items-center gap-2.5 w-full text-left group">
-                            {isDone
-                              ? <CheckCircle2 size={15} style={{ color: 'var(--color-accent-green)' }} />
-                              : <Circle size={15} style={{ color: '#475569' }} className="group-hover:text-slate-300 transition-colors" />}
-                            <span className={`text-xs flex-1 transition-all ${isDone ? 'line-through' : ''}`}
-                              style={{ color: isDone ? '#475569' : '#cbd5e1' }}>
-                              {t.title}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div className="space-y-2.5 max-h-[180px] overflow-y-auto pr-1">
+                    {checklistTasks.slice(0, 8).map((t) => {
+                      const isDone = t.colId === 'done';
+                      return (
+                        <button key={t.id} onClick={() => toggleTask(t.id)}
+                          className="flex items-center gap-2.5 w-full text-left group">
+                          {isDone
+                            ? <CheckCircle2 size={15} style={{ color: 'var(--color-accent-green)' }} />
+                            : <Circle size={15} style={{ color: '#475569' }} className="group-hover:text-slate-300 transition-colors" />}
+                          <span className={`text-xs flex-1 transition-all ${isDone ? 'line-through' : ''}`}
+                            style={{ color: isDone ? '#475569' : '#cbd5e1' }}>
+                            {t.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   {showAddTask ? (
                     <div className="mt-3 flex gap-2">
@@ -548,46 +554,69 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {/* Habits Today — from HabitTracker page */}
+                {/* Habits Today — exact Today's Log layout */}
                 <div className="card relative overflow-hidden"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-pink) 15%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-pink), transparent)' }} />
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Habits Today</h3>
-                    <a href="/habits" className="text-[10px] flex items-center gap-0.5 hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
-                      <ExternalLink size={9} /> Manage
-                    </a>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs" style={{ color: '#64748b' }}>{todayHabitsDoneCount}/{habitsList.length}</span>
+                      <a href="/habits" className="text-[10px] flex items-center gap-0.5 hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
+                        <ExternalLink size={9} /> Manage
+                      </a>
+                    </div>
                   </div>
 
-                  {todayHabitProgress.length === 0 ? (
+                  {habitsList.length === 0 ? (
                     <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No habits yet. Add some from the Habit Tracker!</p>
                   ) : (
-                    <div className="space-y-3">
-                      {todayHabitProgress.slice(0, 5).map((h) => {
-                        const thisWeekDone = Array.from({ length: 7 }, (_, i) => h.completions?.[3 * 7 + i] || false).filter(Boolean).length;
-                        const pct = Math.round((thisWeekDone / 7) * 100);
+                    <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
+                      {habitsList.map((h) => {
+                        const todayKey = getTodayKey();
+                        const isDone = !!(habitLogs[todayKey] || {})[h.id];
                         return (
-                          <div key={h.id}>
-                            <div className="flex justify-between mb-1 items-center">
-                              <div className="flex items-center gap-1.5">
-                                <div className="w-1.5 h-1.5 rounded-full" style={{ background: h.color }} />
-                                <span className="text-xs" style={{ color: '#94a3b8' }}>{h.name}</span>
-                                {h.todayDone && (
-                                  <CheckCircle2 size={10} style={{ color: '#A5D6A7' }} />
-                                )}
-                              </div>
-                              <span className="text-xs font-medium" style={{ color: h.color }}>{pct}%</span>
+                          <button
+                            key={h.id}
+                            onClick={() => toggleHabitToday(h.id)}
+                            className="w-full flex items-center gap-2.5 p-2 rounded-xl transition-all text-left cursor-pointer group"
+                            style={{
+                              background: isDone ? `color-mix(in srgb, ${h.color} 12%, transparent)` : 'rgba(255,255,255,0.02)',
+                              border: `1px solid ${isDone ? `color-mix(in srgb, ${h.color} 30%, transparent)` : 'rgba(255,255,255,0.04)'}`
+                            }}
+                          >
+                            <div
+                              className="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0 transition-all"
+                              style={{
+                                border: `1.5px solid ${isDone ? h.color : 'color-mix(in srgb, ' + h.color + ' 40%, transparent)'}`,
+                                background: isDone ? `color-mix(in srgb, ${h.color} 20%, transparent)` : 'transparent',
+                                boxShadow: isDone ? `0 0 8px color-mix(in srgb, ${h.color} 35%, transparent)` : 'none'
+                              }}
+                            >
+                              {isDone && <span style={{ color: h.color, fontSize: 11, fontWeight: 800, lineHeight: 1 }}>✓</span>}
                             </div>
-                            <div className="progress-bar">
-                              <div className="progress-fill transition-all duration-500"
-                                style={{ width: `${pct}%`, background: h.color }} />
-                            </div>
-                          </div>
+                            <span
+                              className="text-xs transition-colors flex-1"
+                              style={{
+                                color: isDone ? h.color : '#cbd5e1',
+                                fontWeight: isDone ? 600 : 400
+                              }}
+                            >
+                              {h.name}
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
                   )}
+
+                  <div className="mt-3">
+                    <div className="progress-bar">
+                      <div className="progress-fill transition-all duration-500"
+                        style={{ width: `${todayHabitsPct}%`, background: 'var(--color-accent-purple)' }} />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
