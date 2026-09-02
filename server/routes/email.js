@@ -1,10 +1,10 @@
 import express from 'express';
-import { 
-  sendEmail, 
-  sendCalendarEventNotification, 
-  sendTaskNotification, 
-  sendHabitReminderNotification, 
-  sendGitHubReportNotification 
+import {
+  sendEmail,
+  sendCalendarEventNotification,
+  sendTaskNotification,
+  sendHabitReminderNotification,
+  sendGitHubReportNotification
 } from '../services/emailService.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
 
@@ -98,7 +98,7 @@ router.post('/send-dummy-task', authMiddleware, async (req, res) => {
 // POST /api/email/send-habit-reminder - Send habit tracker fill reminder
 router.post('/send-habit-reminder', authMiddleware, async (req, res) => {
   const { recipientEmail = 'sugan.nerd@gmail.com', habits = [], completedCount, totalCount } = req.body;
-  
+
   // If custom habits passed, use them; otherwise construct default dummy habits list
   const habitsList = habits.length > 0 ? habits : [
     { name: 'Sleep 7 hrs', emoji: '😴', done: true },

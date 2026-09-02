@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { syncCommits } from '../services/ragIngestionService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,14 +91,16 @@ router.get('/commits', async (req, res) => {
   try {
     const commits = await githubFetch(`https://api.github.com/repos/${repoFullName}/commits?per_page=30`, token);
     const formatted = commits.map(c => ({
-      sha: c.sha,
+      sha:     c.sha,
       message: c.commit.message,
-      author: c.commit.author.name,
-      email: c.commit.author.email,
-      date: c.commit.author.date,
-      avatar: c.author ? c.author.avatar_url : null,
-      url: c.html_url
+      author:  c.commit.author.name,
+      email:   c.commit.author.email,
+      date:    c.commit.author.date,
+      avatar:  c.author ? c.author.avatar_url : null,
+      url:     c.html_url
     }));
+    // Silently index commits into RAG — non-blocking, reuses already-fetched data
+    syncCommits(req.user.id, formatted, repoFullName).catch(e => console.warn('[RAG] Commit index failed:', e.message));
     res.json(formatted);
   } catch (err) {
     console.error(`Error fetching commits for ${repoFullName}:`, err);
@@ -115,20 +118,36 @@ router.get('/dashboard', async (req, res) => {
 
     // B. Fetch repos & user events in parallel
     const [repos, userEvents] = await Promise.all([
-      githubFetch('https://api.github.com/user/repos?sort=updated&per_page=30', token),
-      githubFetch(`https://api.github.com/users/${username}/events?per_page=30`, token)
+      githubFetch('https://api.github.com/user/repos?sort=updated&per_page=30', token).catch(() => []),
+      githubFetch(`https://api.github.com/users/${username}/events?per_page=50`, token).catch(() => [])
     ]);
 
-    // Fetch repository events for the top 3 most recently updated repositories
-    const repoEventsPromises = repos.slice(0, 3).map(repo =>
-      githubFetch(`https://api.github.com/repos/${repo.full_name}/events?per_page=30`, token)
-        .catch(err => {
-          console.error(`Error fetching events for repo ${repo.full_name}:`, err.message);
-          return [];
-        })
+    // C. Fetch recent direct commits from the top 10 most recently updated repositories
+    const topRepos = repos.slice(0, 10);
+    const repoCommitsPromises = topRepos.map(repo =>
+      githubFetch(`https://api.github.com/repos/${repo.full_name}/commits?per_page=20`, token)
+        .then(commits => Array.isArray(commits) ? commits.map(c => ({
+          sha: c.sha,
+          message: c.commit?.message || 'Commit',
+          author: c.author?.login || c.commit?.author?.name || '',
+          date: c.commit?.author?.date || c.commit?.committer?.date || '',
+          repo: repo.full_name,
+        })) : [])
+        .catch(() => [])
     );
 
-    const repoEventsLists = await Promise.all(repoEventsPromises);
+    // Fetch repository events
+    const repoEventsPromises = topRepos.slice(0, 5).map(repo =>
+      githubFetch(`https://api.github.com/repos/${repo.full_name}/events?per_page=30`, token)
+        .catch(() => [])
+    );
+
+    const [repoCommitsLists, repoEventsLists] = await Promise.all([
+      Promise.all(repoCommitsPromises),
+      Promise.all(repoEventsPromises)
+    ]);
+
+    const allDirectCommits = repoCommitsLists.flat();
 
     // Combine user events and repository events, removing duplicates by ID
     const allEvents = [...userEvents, ...repoEventsLists.flat()];
@@ -142,38 +161,49 @@ router.get('/dashboard', async (req, res) => {
     const events = Array.from(uniqueEventsMap.values())
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-    // C. Calculate dashboard metrics
+    // D. Calculate today's date in UTC and local timezone
+    const now = new Date();
+    const todayUtcStr = now.toISOString().split('T')[0];
+    const todayLocalYear = now.getFullYear();
+    const todayLocalMonth = String(now.getMonth() + 1).padStart(2, '0');
+    const todayLocalDate = String(now.getDate()).padStart(2, '0');
+    const todayLocalStr = `${todayLocalYear}-${todayLocalMonth}-${todayLocalDate}`;
+
+    const countedCommitShas = new Set();
     let commitsToday = 0;
-    const todayStr = new Date().toISOString().split('T')[0];
 
-    // Only write debug log when DEBUG=true is set in .env
-    if (DEBUG) {
-      try {
-        const debugData = {
-          timestamp: new Date().toISOString(),
-          username,
-          reposCount: repos.length,
-          userEventsCount: userEvents.length,
-          repoEventsListsLengths: repoEventsLists.map(l => l.length),
-          totalEventsCombined: allEvents.length,
-          uniqueEventsCount: events.length,
-          first5Events: events.slice(0, 5).map(e => ({
-            id: e.id, type: e.type, repo: e.repo?.name,
-            actor: e.actor?.login, created_at: e.created_at
-          })),
-          todayStr
-        };
-        fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
-        fs.appendFileSync(LOG_FILE, JSON.stringify(debugData, null, 2) + '\n---\n');
-      } catch (fsErr) {
-        console.error('Failed to write debug log:', fsErr.message);
+    // 1. Check direct repository commits first (most accurate)
+    allDirectCommits.forEach(c => {
+      if (!c.date || countedCommitShas.has(c.sha)) return;
+      const cDateUtc = c.date.split('T')[0];
+      const cDateObj = new Date(c.date);
+      const cLocalStr = `${cDateObj.getFullYear()}-${String(cDateObj.getMonth() + 1).padStart(2, '0')}-${String(cDateObj.getDate()).padStart(2, '0')}`;
+
+      // Check author match
+      const isUserAuthor = !c.author || c.author.toLowerCase() === username.toLowerCase() || c.author.toLowerCase().includes(username.toLowerCase());
+
+      if (isUserAuthor && (cDateUtc === todayUtcStr || cLocalStr === todayLocalStr)) {
+        countedCommitShas.add(c.sha);
+        commitsToday++;
       }
-    }
+    });
 
-    // Filter commits pushed today
+    // 2. Also check GitHub events for any additional PushEvents
     events.forEach(event => {
-      if (event.type === 'PushEvent' && event.created_at.startsWith(todayStr)) {
-        commitsToday += event.payload.commits ? event.payload.commits.length : 0;
+      if (event.type === 'PushEvent') {
+        const evDate = event.created_at ? event.created_at.split('T')[0] : '';
+        if (evDate === todayUtcStr || evDate === todayLocalStr) {
+          if (Array.isArray(event.payload?.commits)) {
+            event.payload.commits.forEach(c => {
+              if (c.sha && !countedCommitShas.has(c.sha)) {
+                countedCommitShas.add(c.sha);
+                commitsToday++;
+              }
+            });
+          } else if (event.payload?.size && event.payload.size > 0 && commitsToday === 0) {
+            commitsToday += event.payload.size;
+          }
+        }
       }
     });
 
@@ -185,37 +215,69 @@ router.get('/dashboard', async (req, res) => {
       }
     });
 
-    // Formulate dynamic activity feed
-    const formattedActivity = events
-      .filter(event => ['PushEvent', 'WatchEvent', 'IssuesEvent', 'PullRequestEvent'].includes(event.type))
-      .map(event => {
-        let text = '';
-        const repo = event.repo.name;
-        let time = 'Recent';
+    // E. Formulate dynamic activity feed
+    const activityItems = [];
 
-        const diffMs = new Date() - new Date(event.created_at);
+    // Add direct commits to activity if recent
+    allDirectCommits.slice(0, 10).forEach(c => {
+      if (!c.date) return;
+      const diffMs = now - new Date(c.date);
+      const diffMins = Math.floor(diffMs / 60000);
+      let time = 'Recent';
+      if (diffMins < 60) time = `${Math.max(diffMins, 1)}m ago`;
+      else {
+        const diffHrs = Math.floor(diffMins / 60);
+        if (diffHrs < 24) time = `${diffHrs}h ago`;
+        else time = `${Math.floor(diffHrs / 24)}d ago`;
+      }
+
+      activityItems.push({
+        type: 'PushEvent',
+        text: `Committed "${c.message.slice(0, 40)}" to`,
+        repo: c.repo,
+        time,
+        timestamp: new Date(c.date).getTime()
+      });
+    });
+
+    // Add other event types (Stars, Issues, PRs)
+    events
+      .filter(event => ['WatchEvent', 'IssuesEvent', 'PullRequestEvent'].includes(event.type))
+      .forEach(event => {
+        const repo = event.repo?.name || 'repo';
+        const diffMs = now - new Date(event.created_at);
         const diffMins = Math.floor(diffMs / 60000);
-        if (diffMins < 60) time = `${diffMins}m ago`;
+        let time = 'Recent';
+        if (diffMins < 60) time = `${Math.max(diffMins, 1)}m ago`;
         else {
           const diffHrs = Math.floor(diffMins / 60);
           if (diffHrs < 24) time = `${diffHrs}h ago`;
           else time = `${Math.floor(diffHrs / 24)}d ago`;
         }
 
-        if (event.type === 'PushEvent') {
-          const count = event.payload.commits ? event.payload.commits.length : 1;
-          text = `Pushed ${count} commit${count > 1 ? 's' : ''} to`;
-        } else if (event.type === 'WatchEvent') {
+        let text = '';
+        if (event.type === 'WatchEvent') {
           text = 'Starred repository';
         } else if (event.type === 'IssuesEvent') {
-          text = `${event.payload.action === 'opened' ? 'Opened' : 'Closed'} issue #${event.payload.issue.number}: ${event.payload.issue.title.slice(0, 30)}... on`;
+          text = `${event.payload.action === 'opened' ? 'Opened' : 'Closed'} issue #${event.payload.issue?.number || ''}: ${(event.payload.issue?.title || '').slice(0, 30)}... on`;
         } else if (event.type === 'PullRequestEvent') {
-          text = `${event.payload.action === 'opened' ? 'Opened' : 'Merged'} PR #${event.payload.number} on`;
+          text = `${event.payload.action === 'opened' ? 'Opened' : 'Merged'} PR #${event.payload.number || ''} on`;
         }
 
-        return { type: event.type, text, repo, time };
-      })
-      .slice(0, 8);
+        activityItems.push({
+          type: event.type,
+          text,
+          repo,
+          time,
+          timestamp: new Date(event.created_at).getTime()
+        });
+      });
+
+    // Sort combined activity by newest first
+    const formattedActivity = activityItems
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, 10)
+      .map(({ type, text, repo, time }) => ({ type, text, repo, time }));
 
     res.json({
       profile: {
@@ -227,8 +289,8 @@ router.get('/dashboard', async (req, res) => {
       stats: {
         commitsToday,
         openPRs,
-        totalRepos: profile.public_repos,
-        followers: profile.followers
+        totalRepos: profile.public_repos || repos.length,
+        followers: profile.followers || 0
       },
       activity: formattedActivity
     });
@@ -256,33 +318,61 @@ router.get('/heatmap', async (req, res) => {
 
     const userEvents = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : []));
 
-    const repoEventsPromises = repos.slice(0, 3).map(repo =>
-      githubFetch(`https://api.github.com/repos/${repo.full_name}/events?per_page=100`, token)
-        .catch(err => {
-          console.error(`Error fetching events for repo ${repo.full_name}:`, err.message);
-          return [];
-        })
+    // Fetch direct commit history from top 10 repos to build comprehensive heatmap
+    const topRepos = repos.slice(0, 10);
+    const repoCommitsPromises = topRepos.map(repo =>
+      githubFetch(`https://api.github.com/repos/${repo.full_name}/commits?per_page=50`, token)
+        .then(commits => Array.isArray(commits) ? commits.map(c => ({
+          sha: c.sha,
+          date: c.commit?.author?.date || c.commit?.committer?.date || '',
+          author: c.author?.login || c.commit?.author?.name || ''
+        })) : [])
+        .catch(() => [])
     );
 
-    const repoEventsLists = await Promise.all(repoEventsPromises);
+    const repoEventsPromises = topRepos.slice(0, 5).map(repo =>
+      githubFetch(`https://api.github.com/repos/${repo.full_name}/events?per_page=100`, token)
+        .catch(() => [])
+    );
 
+    const [repoCommitsLists, repoEventsLists] = await Promise.all([
+      Promise.all(repoCommitsPromises),
+      Promise.all(repoEventsPromises)
+    ]);
+
+    const allDirectCommits = repoCommitsLists.flat();
     const allEvents = [...userEvents, ...repoEventsLists.flat()];
-    const uniqueEventsMap = new Map();
-    allEvents.forEach(e => {
-      if (e && e.id) {
-        uniqueEventsMap.set(e.id, e);
-      }
-    });
-
-    const events = Array.from(uniqueEventsMap.values());
 
     // Build a map: 'YYYY-MM-DD' → commit count
     const commitMap = {};
-    events.forEach((event) => {
+    const recordedShas = new Set();
+
+    // 1. Process direct commits
+    allDirectCommits.forEach(c => {
+      if (!c.date || recordedShas.has(c.sha)) return;
+      const isUser = !c.author || c.author.toLowerCase() === username.toLowerCase() || c.author.toLowerCase().includes(username.toLowerCase());
+      if (isUser) {
+        recordedShas.add(c.sha);
+        const day = c.date.split('T')[0];
+        commitMap[day] = (commitMap[day] || 0) + 1;
+      }
+    });
+
+    // 2. Process events
+    allEvents.forEach(event => {
       if (event.type === 'PushEvent') {
-        const day = event.created_at.split('T')[0];
-        const count = event.payload.commits ? event.payload.commits.length : 1;
-        commitMap[day] = (commitMap[day] || 0) + count;
+        const day = event.created_at ? event.created_at.split('T')[0] : '';
+        if (!day) return;
+        if (Array.isArray(event.payload?.commits)) {
+          event.payload.commits.forEach(c => {
+            if (c.sha && !recordedShas.has(c.sha)) {
+              recordedShas.add(c.sha);
+              commitMap[day] = (commitMap[day] || 0) + 1;
+            }
+          });
+        } else if (!commitMap[day]) {
+          commitMap[day] = (commitMap[day] || 0) + (event.payload?.size || 1);
+        }
       }
     });
 

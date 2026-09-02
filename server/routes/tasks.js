@@ -2,6 +2,7 @@ import express from 'express';
 import { supabase } from '../supabase.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
 import { sendTaskNotification } from '../services/emailService.js';
+import { syncTask } from '../services/ragIngestionService.js';
 
 const router = express.Router();
 
@@ -58,6 +59,9 @@ router.post('/', authMiddleware, async (req, res) => {
         .catch(e => console.warn('Failed to send task email notification:', e.message));
     }
 
+    // Silently index into RAG — non-blocking
+    syncTask(req.user.id, data).catch(e => console.warn('[RAG] Task index failed:', e.message));
+
     res.status(201).json(data);
   } catch (err) {
     console.error('Error creating task:', err.message);
@@ -79,6 +83,8 @@ router.put('/:id', authMiddleware, async (req, res) => {
       .single();
       
     if (error) throw error;
+    // Re-index updated task into RAG — non-blocking
+    syncTask(req.user.id, data).catch(e => console.warn('[RAG] Task re-index failed:', e.message));
     res.json(data);
   } catch (err) {
     console.error('Error updating task:', err.message);

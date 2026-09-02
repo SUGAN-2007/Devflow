@@ -185,7 +185,7 @@ export default function Dashboard() {
   const [heatmapLoading, setHeatmapLoading] = useState(true);
   const [tokenMissing, setTokenMissing] = useState(false);
   const [toast, setToast] = useState(null);
-  const [aiSummary, setAiSummary] = useState(() => localStorage.getItem('devflow_ai_summary') || '');
+  const [aiSummary, setAiSummary] = useState(() => store.getAiSummary());
   const [aiLoading, setAiLoading] = useState(false);
 
   // ---- Real tasks from the Tasks page (via shared store) ----
@@ -205,7 +205,7 @@ export default function Dashboard() {
       setTasks(store.getTasks());
       setHabits(store.getHabits());
       if (!e || e.key === 'devflow_ai_summary') {
-        setAiSummary(localStorage.getItem('devflow_ai_summary') || '');
+        setAiSummary(store.getAiSummary());
       }
     };
     window.addEventListener('storage', onStorage);

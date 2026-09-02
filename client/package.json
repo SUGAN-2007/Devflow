@@ -13,12 +13,14 @@
     "@supabase/supabase-js": "^2.106.2",
     "@tailwindcss/vite": "^4.3.0",
     "axios": "^1.16.1",
+    "deno": "^2.9.6",
     "dompurify": "^3.4.14",
     "lucide-react": "^1.17.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router-dom": "^7.16.0",
-    "tailwindcss": "^4.3.0"
+    "tailwindcss": "^4.3.0",
+    "toast": "^0.5.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -272,7 +272,7 @@ export default function Tasks() {
   const [showFilter, setShowFilter] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', priority: 'medium', colId: 'todo' });
-  const [viewMode, setViewMode] = useState('date'); // 'kanban' | 'date'
+  const [viewMode, setViewMode] = useState('kanban'); // 'kanban' | 'date'
 
   // AI Prompt states
   const [aiPrompt, setAiPrompt] = useState('');

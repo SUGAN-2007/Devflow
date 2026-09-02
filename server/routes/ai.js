@@ -1,6 +1,7 @@
 import express from 'express';
 import { supabase } from '../supabase.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
+import { retrieveContext, formatContextForPrompt } from '../services/ragRetrievalService.js';
 const router = express.Router();
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
@@ -53,6 +54,41 @@ function safeParseJson(outputText) {
   return JSON.parse(clean);
 }
 
+function cleanAiResponse(rawContent) {
+  if (!rawContent || typeof rawContent !== 'string') return '';
+  let clean = rawContent.trim();
+
+  // 1. Strip <think>...</think> or <reasoning>...</reasoning> blocks
+  clean = clean.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  clean = clean.replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '').trim();
+
+  // 2. Strip markdown code fence wrappers
+  if (clean.startsWith('```')) {
+    clean = clean.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+  }
+
+  // 3. If model emitted chain of thought meta-language like "We need to output...", "Potential output:", extract final message
+  const heyMatch = clean.match(/(?:(?:Potential (?:output|answer):|Here is (?:the insight|your summary):?)\s*)?["']?(Hey [A-Za-z0-9_ -]+,[\s\S]+?)(?:["']\s*(?:\.|$)|(?:\n\n|\n[A-Z]|$))/i);
+  if (heyMatch && heyMatch[1]) {
+    clean = heyMatch[1].trim();
+  } else if (/^we need to output/i.test(clean) || /^(thinking|thought):/i.test(clean) || /the instruction says/i.test(clean)) {
+    const quotedStrings = [...clean.matchAll(/"([^"]{30,})"/g)];
+    if (quotedStrings.length > 0) {
+      clean = quotedStrings[quotedStrings.length - 1][1].trim();
+    } else {
+      const paragraphs = clean.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+      if (paragraphs.length > 1) {
+        clean = paragraphs[paragraphs.length - 1];
+      }
+    }
+  }
+
+  // 4. Strip outer quotes if any
+  clean = clean.replace(/^["']|["']$/g, '').trim();
+
+  return clean;
+}
+
 async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, userApiKey = null) {
   const apiKey = userApiKey?.trim() || process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
@@ -85,17 +121,12 @@ async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, use
   const data = await res.json();
   let content = data.choices?.[0]?.message?.content?.trim() || '';
 
-  // Clean markdown code blocks if present
-  if (content.startsWith('```')) {
-    content = content.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
-  }
-
   // If content is empty, check reasoning field as fallback
   if (!content && data.choices?.[0]?.message?.reasoning) {
     content = data.choices[0].message.reasoning.trim();
   }
 
-  return content;
+  return cleanAiResponse(content);
 }
 
 /**
@@ -111,36 +142,49 @@ router.post('/summary', authMiddleware, async (req, res) => {
   try {
     const { activity = [], stats = {}, heatmapGrid = [], username = 'Developer' } = req.body;
 
-    // Build a concise context string from the data
-    const recentActivity = activity.slice(0, 6).map((a) => `- ${a.text} ${a.repo} (${a.time})`).join('\n') || 'No recent activity.';
-
-    // Last 14 days commit summary from heatmap
-    const last14 = heatmapGrid.slice(-14);
-    const totalLast14 = last14.reduce((s, d) => s + d.count, 0);
-    const activeDays = last14.filter((d) => d.count > 0).length;
-    const busiestDay = last14.reduce((best, d) => (d.count > (best?.count || 0) ? d : best), null);
+    // Build a concise context string from the data without timestamps
+    const recentActivity = activity.slice(0, 8).map((a) => `- ${a.text} ${a.repo}`).join('\n') || 'No recent activity.';
 
     const context = `
 Developer: ${username}
-Stats today: ${stats.commitsToday || 0} commits, ${stats.openPRs || 0} open PRs, ${stats.totalRepos || 0} total repos
-Last 14 days: ${totalLast14} total commits, ${activeDays}/14 active days${busiestDay?.count > 0 ? `, busiest day: ${busiestDay.date} (${busiestDay.count} commits)` : ''}
+Commits Analyzed: ${stats.commitsToday || 0}
+Open PRs: ${stats.openPRs || 0}
+Total Repositories: ${stats.totalRepos || 0}
 
 Recent GitHub activity:
 ${recentActivity}
 `.trim();
+
+    // Silently retrieve personalised RAG context from the user's indexed history.
+    let ragContext = '';
+    try {
+      const chunks = await retrieveContext(
+        req.user.id,
+        'commits tasks notes productivity work completed',
+        { matchCount: 5 }
+      );
+      ragContext = formatContextForPrompt(chunks);
+    } catch (ragErr) {
+      console.warn('[RAG] Context retrieval skipped:', ragErr.message);
+    }
 
     const messages = [
       {
         role: 'system',
         content: `You are a concise developer productivity assistant built into a developer dashboard called GitLytics. 
 Analyze the provided GitHub activity data and write a SHORT (2-3 sentences) personalized insight for the developer.
-Be encouraging, specific, and actionable. Mention specific repos or patterns you see.
+Be encouraging, specific, and actionable. Pay close attention to recent commits and activity on specific repositories.${
+ragContext ? `\n\nAdditional context from the developer's work history:\n${ragContext}\n\nUse this context to make your insight more specific where relevant.` : ''
+}
 
-CRITICAL: Respond ONLY with the final 2-3 sentences of conversational insight. Do NOT output any thinking, chain-of-thought, drafts, self-reflections, intro/outro text, or preambles. Start the response directly with the message to the developer (e.g., "Hey [Name]..."). Do not wrap in quotes. Plain text only.`,
+CRITICAL RULES:
+1. Do NOT mention or include ANY specific dates, days of the week, calendar times, or temporal references (such as "today", "yesterday", "tomorrow", "this week", "past 14 days", "recently", or specific dates/times) anywhere in your response.
+2. Focus purely on technical accomplishments, repository momentum, task progress, and constructive development recommendations.
+3. Respond ONLY with the final 2-3 sentences of conversational insight. Do NOT output any thinking, chain-of-thought, drafts, self-reflections, intro/outro text, or preambles. Start the response directly with the message to the developer (e.g., "Hey [Name]..."). Do not wrap in quotes. Plain text only.`,
       },
       {
         role: 'user',
-        content: `Here is my GitHub activity data:\n\n${context}\n\nWrite a short productivity insight for me.`,
+        content: `Here is my GitHub activity data:\n\n${context}\n\nWrite a short productivity insight for me based on my work. Do not mention any dates or times.`,
       },
     ];
 

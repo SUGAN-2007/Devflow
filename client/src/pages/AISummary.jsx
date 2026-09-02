@@ -13,8 +13,34 @@ function TrendIcon({ trend }) {
   return <Minus size={13} style={{ color: '#64748b' }} />;
 }
 
+function sanitizeSummary(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let clean = raw.trim();
+  clean = clean.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  clean = clean.replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '').trim();
+  if (clean.startsWith('```')) clean = clean.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+
+  // If starts with reasoning dump like "We need to output..."
+  const heyMatch = clean.match(/(?:(?:Potential (?:output|answer):|Here is (?:the insight|your summary):?)\s*)?["']?(Hey [A-Za-z0-9_ -]+,[\s\S]+?)(?:["']\s*(?:\.|$)|(?:\n\n|\n[A-Z]|$))/i);
+  if (heyMatch && heyMatch[1]) {
+    clean = heyMatch[1].trim();
+  } else if (/^we need to output/i.test(clean) || /^(thinking|thought):/i.test(clean) || /the instruction says/i.test(clean)) {
+    const quotedStrings = [...clean.matchAll(/"([^"]{30,})"/g)];
+    if (quotedStrings.length > 0) {
+      clean = quotedStrings[quotedStrings.length - 1][1].trim();
+    } else {
+      const paragraphs = clean.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+      if (paragraphs.length > 1) {
+        clean = paragraphs[paragraphs.length - 1];
+      }
+    }
+  }
+  return clean.replace(/^["']|["']$/g, '').trim();
+}
+
 export default function AISummary() {
-  const [loading, setLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(false);
   const [dbData, setDbData] = useState(null);
   const [heatmapGrid, setHeatmapGrid] = useState([]);
   const [tokenMissing, setTokenMissing] = useState(false);
@@ -22,7 +48,7 @@ export default function AISummary() {
   const [showKeyModal, setShowKeyModal] = useState(false);
 
   // Load AI summary from local storage if available
-  const [aiSummary, setAiSummary] = useState(() => localStorage.getItem('devflow_ai_summary') || '');
+  const [aiSummary, setAiSummary] = useState(() => sanitizeSummary(store.getAiSummary()));
 
   // Load tasks and habits dynamically
   const [tasks, setTasks] = useState(() => store.getTasks());
@@ -36,7 +62,7 @@ export default function AISummary() {
       setTasks(store.getTasks());
       setHabits(store.getHabits());
       if (!e || e.key === 'devflow_ai_summary') {
-        setAiSummary(localStorage.getItem('devflow_ai_summary') || '');
+        setAiSummary(sanitizeSummary(store.getAiSummary()));
       }
     };
     window.addEventListener('storage', onStorage);
@@ -52,12 +78,12 @@ export default function AISummary() {
   // ---- Fetch workspace details ----
   const fetchAllData = useCallback(async () => {
     try {
-      setLoading(true);
+      setStatsLoading(true);
       setTokenMissing(false);
       const token = await getProviderToken();
       if (!token) {
         setTokenMissing(true);
-        setLoading(false);
+        setStatsLoading(false);
         return;
       }
 
@@ -84,11 +110,13 @@ export default function AISummary() {
         console.warn('Task/habit sync fallback in AISummary:', syncErr.message);
       }
 
-      // Fetch settings to retrieve persisted summary
+      // Fetch settings to retrieve persisted summary only if not in local storage
       try {
         const settingsRes = await store.apiGet('/api/settings', () => ({}));
-        if (settingsRes && settingsRes.ai_summary) {
-          setAiSummary(settingsRes.ai_summary);
+        if (settingsRes && settingsRes.ai_summary && !store.getAiSummary()) {
+          const sanitized = sanitizeSummary(settingsRes.ai_summary);
+          setAiSummary(sanitized);
+          store.setAiSummary(sanitized);
         }
       } catch (settingsErr) {
         console.warn('Failed to load settings in AISummary:', settingsErr.message);
@@ -97,7 +125,7 @@ export default function AISummary() {
     } catch (err) {
       console.error('AI summary page fetch error:', err);
     } finally {
-      setLoading(false);
+      setStatsLoading(false);
     }
   }, [getProviderToken]);
 
@@ -105,10 +133,10 @@ export default function AISummary() {
     fetchAllData();
   }, [fetchAllData]);
 
-  // ---- Generate AI Summary ----
+  // ---- Generate AI Summary (Only on Regenerate button click) ----
   const handleRegenerate = async () => {
     try {
-      setLoading(true);
+      setGenerating(true);
       setOpenrouterKeyMissing(false);
 
       const token = await getProviderToken();
@@ -118,25 +146,20 @@ export default function AISummary() {
         return;
       }
 
-      // Ensure we have current data
-      let currentDb = dbData;
-      let currentGrid = heatmapGrid;
-
-      if (!currentDb) {
-        const statsRes = await axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+      // Always fetch fresh GitHub live data & heatmap
+      const [statsRes, heatmapRes] = await Promise.all([
+        axios.get(`${API_BASE_URL}/api/github/dashboard`, {
           headers: { 'x-provider-token': token }
-        });
-        currentDb = statsRes.data;
-        setDbData(currentDb);
-      }
-
-      if (currentGrid.length === 0) {
-        const heatmapRes = await axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+        }).catch(() => ({ data: dbData || {} })),
+        axios.get(`${API_BASE_URL}/api/github/heatmap`, {
           headers: { 'x-provider-token': token }
-        });
-        currentGrid = heatmapRes.data.grid || [];
-        setHeatmapGrid(currentGrid);
-      }
+        }).catch(() => ({ data: { grid: heatmapGrid } }))
+      ]);
+
+      const currentDb = statsRes.data || {};
+      const currentGrid = heatmapRes.data.grid || [];
+      setDbData(currentDb);
+      setHeatmapGrid(currentGrid);
 
       const res = await store.apiPost('/api/ai/summary', {
         activity: currentDb?.activity || [],
@@ -145,9 +168,9 @@ export default function AISummary() {
         username: currentDb?.profile?.name || 'Developer'
       });
 
-      const text = res.summary || '';
+      const text = sanitizeSummary(res.summary || '');
       setAiSummary(text);
-      localStorage.setItem('devflow_ai_summary', text);
+      store.setAiSummary(text); // Replaces the stored report in localStorage and triggers storage event
     } catch (err) {
       console.error('Failed to regenerate AI summary:', err);
       if (err.response?.data?.error === 'OPENROUTER_KEY_REQUIRED' || !store.getOpenRouterKey()) {
@@ -157,7 +180,7 @@ export default function AISummary() {
         setAiSummary('Failed to generate real-time AI summary. Please check backend connection.');
       }
     } finally {
-      setLoading(false);
+      setGenerating(false);
     }
   };
 
@@ -241,10 +264,10 @@ export default function AISummary() {
           <button
             className="btn-primary flex items-center gap-2"
             onClick={handleRegenerate}
-            disabled={loading || tokenMissing}
+            disabled={generating || tokenMissing}
           >
-            {loading ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
-            {loading ? 'Analyzing...' : 'Regenerate'}
+            {generating ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
+            {generating ? 'Analyzing...' : 'Regenerate'}
           </button>
         }
       />
@@ -322,7 +345,7 @@ export default function AISummary() {
                 <Sparkles size={15} style={{ color: 'var(--color-accent-purple)' }} />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-white">Today's Summary</h3>
+                <h3 className="text-sm font-semibold text-white">AI Summary Report</h3>
                 <p className="text-xs" style={{ color: '#64748b' }}>Generated from your live workspace activity</p>
               </div>
               <span className="badge ml-auto" style={{ background: 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)', color: 'var(--color-accent-green)', border: '1px solid color-mix(in srgb, var(--color-accent-green) 20%, transparent)' }}>
@@ -330,7 +353,7 @@ export default function AISummary() {
               </span>
             </div>
 
-            {loading ? (
+            {generating ? (
               <div className="space-y-3 py-2">
                 <div className="h-4 bg-[#27272B] rounded animate-pulse w-full" />
                 <div className="h-4 bg-[#27272B] rounded animate-pulse w-11/12" />
@@ -342,7 +365,7 @@ export default function AISummary() {
                   {aiSummary ? `"${aiSummary}"` : 'No insights generated yet. Click Regenerate above to compile commits, habits, and tasks into a summary.'}
                 </p>
                 <p className="text-xs text-[#64748b]">
-                  Analysis parameters: {commitsToday} commits, {tasksDoneToday} completed tasks, {habitsDoneToday} verified habits.
+                  Analysis parameters: {commitsToday} recent commits, {tasksDoneToday} completed tasks, {habitsDoneToday} verified habits.
                 </p>
               </>
             )}
@@ -382,20 +405,6 @@ export default function AISummary() {
                   </div>
                 );
               })}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 mt-4 pt-4" style={{ borderTop: '1px solid #27272B' }}>
-              {[{ icon: Zap, label: 'Avg commits', value: `${avgCommits}/day`, color: 'var(--color-accent-cyan)' },
-              { icon: Target, label: 'Tasks done', value: `${tasksDoneToday} today`, color: 'var(--color-accent-green)' },
-              { icon: Clock, label: 'Focus time', value: `${focusTimeHours}h today`, color: 'var(--color-accent-orange)' }].map(({ icon: Icon, label, value, color }) => (
-                <div key={label} className="flex items-center gap-2">
-                  <Icon size={12} style={{ color }} />
-                  <div>
-                    <p className="text-[9px]" style={{ color: '#64748b' }}>{label}</p>
-                    <p className="text-xs font-semibold" style={{ color }}>{value}</p>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
 

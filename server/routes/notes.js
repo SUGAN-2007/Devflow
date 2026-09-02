@@ -1,6 +1,7 @@
 import express from 'express';
 import { supabase } from '../supabase.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
+import { syncNote } from '../services/ragIngestionService.js';
 
 const router = express.Router();
 
@@ -34,6 +35,8 @@ router.post('/', authMiddleware, async (req, res) => {
       .single();
       
     if (error) throw error;
+    // Silently index into RAG — non-blocking, never affects the response
+    syncNote(req.user.id, data).catch(e => console.warn('[RAG] Note index failed:', e.message));
     res.status(201).json(data);
   } catch (err) {
     console.error('Error creating note:', err.message);
@@ -55,6 +58,8 @@ router.put('/:id', authMiddleware, async (req, res) => {
       .single();
       
     if (error) throw error;
+    // Re-index updated note into RAG — non-blocking
+    syncNote(req.user.id, data).catch(e => console.warn('[RAG] Note re-index failed:', e.message));
     res.json(data);
   } catch (err) {
     console.error('Error updating note:', err.message);

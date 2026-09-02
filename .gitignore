@@ -37,6 +37,12 @@ server/.env
 server/.env.*
 !server/.env.example
 
-# OS Files
+# Supabase Local & Functions
+supabase/
+.supabase/
+
+# IDE & OS Files
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
