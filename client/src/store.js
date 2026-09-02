@@ -152,8 +152,8 @@ function write(key, value) {
 
 export const store = {
   // Local storage (fallback)
-  getTasks: () => read(KEYS.tasks) || [],
-  setTasks: (tasks) => write(KEYS.tasks, tasks),
+  getTasks: () => (read(KEYS.tasks) || []).map((t) => ({ ...t, colId: t.colId || t.col_id || 'todo' })),
+  setTasks: (tasks) => write(KEYS.tasks, (tasks || []).map((t) => ({ ...t, colId: t.colId || t.col_id || 'todo' }))),
   getHabits: () => read(KEYS.habits) || [],
   setHabits: (habits) => write(KEYS.habits, habits),
   getNotes: () => read(KEYS.notes) || [],

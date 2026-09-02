@@ -30,8 +30,9 @@ function buildColumns(storedTasks) {
   (storedTasks || []).forEach((t) => {
     if (!t || !t.id || seenIds.has(t.id)) return;
     seenIds.add(t.id);
-    const col = cols.find((c) => c.id === (t.colId || 'todo'));
-    if (col) col.tasks.push(t);
+    const colId = t.colId || t.col_id || 'todo';
+    const col = cols.find((c) => c.id === colId);
+    if (col) col.tasks.push({ ...t, colId });
   });
   return cols;
 }
@@ -364,15 +365,16 @@ export default function Tasks() {
   const doneTasks = columns.find((c) => c.id === 'done')?.tasks.length ?? 0;
 
   const addTask = async (colId, task) => {
+    const finalColId = colId || task.colId || task.col_id || 'todo';
     const taskWithTime = {
       id: task.id || `t${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       ...task,
-      colId,
+      colId: finalColId,
       createdAt: task.createdAt || new Date().toISOString()
     };
     
     // Check if task with this ID already exists
-    const currentTasks = store.getTasks();
+    const currentTasks = store.getTasks().map((t) => ({ ...t, colId: t.colId || t.col_id || 'todo' }));
     if (currentTasks.some((t) => t.id === taskWithTime.id)) {
       return;
     }
