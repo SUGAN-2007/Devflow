@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound } from 'lucide-react';
+import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound, Flame, HeartPulse, CheckCircle2, GitCommit, Bot, MessageSquareQuote } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import axios from 'axios';
 import { supabase } from '../supabase';
@@ -8,9 +8,9 @@ import OpenRouterKeyModal from '../components/OpenRouterKeyModal';
 import { API_BASE_URL } from '../config';
 
 function TrendIcon({ trend }) {
-  if (trend === 'up') return <TrendingUp size={13} style={{ color: 'var(--color-accent-green)' }} />;
-  if (trend === 'down') return <TrendingDown size={13} style={{ color: 'var(--color-accent-orange)' }} />;
-  return <Minus size={13} style={{ color: '#64748b' }} />;
+  if (trend === 'up') return <TrendingUp size={12} style={{ color: 'var(--color-accent-green)' }} />;
+  if (trend === 'down') return <TrendingDown size={12} style={{ color: 'var(--color-accent-orange)' }} />;
+  return <Minus size={12} style={{ color: '#64748b' }} />;
 }
 
 function sanitizeSummary(raw) {
@@ -229,30 +229,39 @@ export default function AISummary() {
 
   const chartHeight = 120;
 
-  // Static/dynamic insights matching user activities
+  // Static/dynamic insights matching user activities with tailored badges and icons
   const dynamicInsights = [
     {
       title: 'Current Productivity Wave',
+      badge: commitsToday > 0 ? 'High Momentum' : 'Sync Required',
       body: commitsToday > 0
         ? `You completed ${commitsToday} commit(s) today. Your code contribution rate is currently above your 14-day average of ${avgCommits}/day.`
         : 'No code commits recorded today. Tackle a quick task or sync updates to maintain development momentum.',
-      color: 'var(--color-accent-cyan)',
+      icon: Flame,
+      color: '#FFAB40',
+      glow: 'rgba(255, 171, 64, 0.25)',
       trend: commitsToday > 0 ? 'up' : 'down'
     },
     {
       title: 'Task Execution Rate',
+      badge: tasksDoneToday > 0 ? 'Milestone Active' : 'Action Needed',
       body: tasksDoneToday > 0
         ? `Completed ${tasksDoneToday} task(s) today. Continuing this pace keeps you highly productive and close to your milestone target.`
         : 'No tasks completed today. Review your checklist to see what high-impact work you can resolve next.',
+      icon: Target,
       color: 'var(--color-accent-green)',
+      glow: 'rgba(165, 214, 167, 0.25)',
       trend: tasksDoneToday > 0 ? 'up' : 'neutral'
     },
     {
       title: 'Daily Streak Tracker',
+      badge: habitsDoneToday > 0 ? 'Balanced Pace' : 'Check Daily Goals',
       body: habitsDoneToday > 0
         ? `Completed ${habitsDoneToday} habit(s) today. Great job keeping up with health and work routines for code-life balance.`
         : 'Ensure you take a moment to track your daily health habits, like hydration and exercise, to prevent burnout.',
+      icon: HeartPulse,
       color: 'var(--color-accent-purple)',
+      glow: 'rgba(206, 147, 216, 0.25)',
       trend: habitsDoneToday > 0 ? 'up' : 'neutral'
     }
   ];
@@ -262,12 +271,16 @@ export default function AISummary() {
       <TopBar title="AI Summary" subtitle="Intelligent insights powered by your activity data"
         actions={
           <button
-            className="btn-primary flex items-center gap-2"
+            className="btn-primary flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-lg transition-all"
             onClick={handleRegenerate}
             disabled={generating || tokenMissing}
           >
-            {generating ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
-            {generating ? 'Analyzing...' : 'Regenerate'}
+            {generating ? (
+              <RefreshCw size={14} className="animate-spin text-white" />
+            ) : (
+              <Sparkles size={14} className="text-white" />
+            )}
+            <span>{generating ? 'Analyzing...' : aiSummary ? 'Regenerate' : 'Generate'}</span>
           </button>
         }
       />
@@ -300,35 +313,35 @@ export default function AISummary() {
           </div>
         )}
 
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-5">
           {/* Productivity Gauge */}
-          <div className="card col-span-1 flex flex-col items-center justify-center text-center relative overflow-hidden py-8"
-            style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 20%, transparent)' }}>
+          <div className="card col-span-1 flex flex-col items-center justify-center text-center relative overflow-hidden py-8 rounded-2xl"
+            style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 20%, transparent)', background: 'linear-gradient(180deg, #111114 0%, #0d0d10 100%)' }}>
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
-            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--color-accent-cyan) 6%, transparent) 0%, transparent 70%)' }} />
+            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--color-accent-cyan) 8%, transparent) 0%, transparent 70%)' }} />
 
             <div className="relative">
               <div className="relative w-28 h-28 mx-auto mb-4">
                 <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
-                  <circle cx="60" cy="60" r="52" fill="none" stroke="#27272B" strokeWidth="8" />
+                  <circle cx="60" cy="60" r="52" fill="none" stroke="#232328" strokeWidth="8" />
                   <circle cx="60" cy="60" r="52" fill="none" stroke="var(--color-accent-cyan)" strokeWidth="8" strokeLinecap="round"
                     strokeDasharray={`${(todayScore / 100) * (2 * Math.PI * 52)} ${2 * Math.PI * 52}`}
                     style={{ filter: 'drop-shadow(0 0 8px var(--shadow-glow-color, rgba(79,195,247,0.5)))', transition: 'stroke-dasharray 0.5s ease' }} />
                 </svg>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-4xl font-bold text-white">{todayScore}</span>
-                  <span className="text-xs" style={{ color: '#64748b' }}>/ 100</span>
+                  <span className="text-4xl font-bold text-white tracking-tight">{todayScore}</span>
+                  <span className="text-[11px] font-medium" style={{ color: '#64748b' }}>/ 100</span>
                 </div>
               </div>
-              <p className="text-sm font-semibold text-white">Productivity Score</p>
-              <p className="text-xs" style={{ color: '#64748b' }}>Dynamic daily performance</p>
+              <p className="text-sm font-semibold text-white tracking-wide">Productivity Score</p>
+              <p className="text-xs mt-0.5" style={{ color: '#64748b' }}>Dynamic daily performance</p>
               <div className="mt-3 flex items-center gap-1.5 justify-center px-3 py-1.5 rounded-full"
                 style={{
-                  background: todayScore > 40 ? 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)' : 'color-mix(in srgb, var(--color-accent-orange) 10%, transparent)',
-                  border: todayScore > 40 ? '1px solid color-mix(in srgb, var(--color-accent-green) 20%, transparent)' : '1px solid color-mix(in srgb, var(--color-accent-orange) 20%, transparent)'
+                  background: todayScore > 40 ? 'color-mix(in srgb, var(--color-accent-green) 12%, transparent)' : 'color-mix(in srgb, var(--color-accent-orange) 12%, transparent)',
+                  border: todayScore > 40 ? '1px solid color-mix(in srgb, var(--color-accent-green) 25%, transparent)' : '1px solid color-mix(in srgb, var(--color-accent-orange) 25%, transparent)'
                 }}>
                 <TrendIcon trend={todayScore > 40 ? 'up' : 'neutral'} />
-                <span className="text-xs font-medium" style={{ color: todayScore > 40 ? 'var(--color-accent-green)' : 'var(--color-accent-orange)' }}>
+                <span className="text-xs font-semibold" style={{ color: todayScore > 40 ? 'var(--color-accent-green)' : 'var(--color-accent-orange)' }}>
                   {todayScore > 75 ? 'Outstanding' : todayScore > 40 ? 'Active' : 'Get Started'}
                 </span>
               </div>
@@ -336,53 +349,89 @@ export default function AISummary() {
           </div>
 
           {/* Today's AI Summary Card */}
-          <div className="card col-span-2 relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
+          <div className="card col-span-2 relative overflow-hidden rounded-2xl flex flex-col justify-between p-6" 
+            style={{ 
+              boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 25%, transparent)',
+              background: 'linear-gradient(180deg, #111115 0%, #0c0c0e 100%)'
+            }}>
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
-            <div className="absolute -bottom-8 -right-8 w-40 h-40 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--color-accent-purple) 8%, transparent) 0%, transparent 70%)' }} />
+            <div className="absolute -top-12 -right-12 w-48 h-48 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--color-accent-purple) 12%, transparent) 0%, transparent 70%)' }} />
 
-            <div className="flex items-center gap-2 mb-4">
-              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
-                <Sparkles size={15} style={{ color: 'var(--color-accent-purple)' }} />
+            <div>
+              {/* Header */}
+              <div className="flex items-center gap-3 mb-5">
+                <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 18%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 30%, transparent)', boxShadow: '0 0 16px rgba(206,147,216,0.15)' }}>
+                  <Sparkles size={17} style={{ color: 'var(--color-accent-purple)' }} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold text-white tracking-wide">AI Summary Report</h3>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'rgba(255,255,255,0.06)', color: '#94a3b8', border: '1px solid rgba(255,255,255,0.08)' }}>RAG Synthesized</span>
+                  </div>
+                  <p className="text-xs text-[#64748b] mt-0.5">Live momentum & engineering recommendations</p>
+                </div>
+                <div className="ml-auto flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium" style={{ background: 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)', color: 'var(--color-accent-green)', border: '1px solid color-mix(in srgb, var(--color-accent-green) 25%, transparent)' }}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-green)] animate-pulse" />
+                  <span>{todayScore > 60 ? 'Optimal Performance' : 'Work Mode Active'}</span>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-semibold text-white">AI Summary Report</h3>
-                <p className="text-xs" style={{ color: '#64748b' }}>Generated from your live workspace activity</p>
-              </div>
-              <span className="badge ml-auto" style={{ background: 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)', color: 'var(--color-accent-green)', border: '1px solid color-mix(in srgb, var(--color-accent-green) 20%, transparent)' }}>
-                {todayScore > 60 ? 'Optimal Performance' : 'Work Mode Active'}
-              </span>
+
+              {/* Content Body */}
+              {generating ? (
+                <div className="space-y-3 py-4">
+                  <div className="h-4 bg-[#1f1f24] rounded-lg animate-pulse w-full" />
+                  <div className="h-4 bg-[#1f1f24] rounded-lg animate-pulse w-11/12" />
+                  <div className="h-4 bg-[#1f1f24] rounded-lg animate-pulse w-4/5" />
+                </div>
+              ) : (
+                <div className="relative p-4 rounded-xl mb-4" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
+                  <p className="text-sm leading-relaxed text-[#e2e8f0] font-medium tracking-normal">
+                    {aiSummary ? (
+                      `"${aiSummary}"`
+                    ) : (
+                      <span className="text-[#64748b] italic">
+                        No insights generated yet. Click <span className="text-white font-semibold not-italic">Generate</span> above to compile your commits, habits, and tasks into an intelligent summary.
+                      </span>
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
 
-            {generating ? (
-              <div className="space-y-3 py-2">
-                <div className="h-4 bg-[#27272B] rounded animate-pulse w-full" />
-                <div className="h-4 bg-[#27272B] rounded animate-pulse w-11/12" />
-                <div className="h-4 bg-[#27272B] rounded animate-pulse w-4/5" />
+            {/* Footer metrics chips */}
+            <div className="flex flex-wrap items-center gap-2 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', color: '#94a3b8' }}>
+                <GitCommit size={13} style={{ color: 'var(--color-accent-cyan)' }} />
+                <span><strong className="text-white font-semibold">{commitsToday}</strong> Commits Analyzed</span>
               </div>
-            ) : (
-              <>
-                <p className="text-sm leading-relaxed mb-4 text-[#cbd5e1] font-medium italic">
-                  {aiSummary ? `"${aiSummary}"` : 'No insights generated yet. Click Regenerate above to compile commits, habits, and tasks into a summary.'}
-                </p>
-                <p className="text-xs text-[#64748b]">
-                  Analysis parameters: {commitsToday} recent commits, {tasksDoneToday} completed tasks, {habitsDoneToday} verified habits.
-                </p>
-              </>
-            )}
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', color: '#94a3b8' }}>
+                <CheckCircle2 size={13} style={{ color: 'var(--color-accent-green)' }} />
+                <span><strong className="text-white font-semibold">{tasksDoneToday}</strong> Tasks Done</span>
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', color: '#94a3b8' }}>
+                <HeartPulse size={13} style={{ color: 'var(--color-accent-purple)' }} />
+                <span><strong className="text-white font-semibold">{habitsDoneToday}</strong> Habits Logged</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-5">
           {/* Weekly Trend Chart */}
-          <div className="card col-span-1" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 10%, transparent)' }}>
+          <div className="card col-span-1 rounded-2xl p-5" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 15%, transparent)', background: 'linear-gradient(180deg, #111114 0%, #0d0d10 100%)' }}>
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
-            <div className="flex items-center justify-between mb-1">
-              <h3 className="text-sm font-semibold text-white">Weekly Trend</h3>
-              <span className="text-xs text-[#64748b]">Score Progress</span>
+            <div className="flex items-center justify-between mb-2">
+              <div>
+                <h3 className="text-sm font-semibold text-white tracking-wide">Weekly Trend</h3>
+                <p className="text-[11px] text-[#64748b]">7-day velocity score</p>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'color-mix(in srgb, var(--color-accent-cyan) 12%, transparent)', color: 'var(--color-accent-cyan)', border: '1px solid color-mix(in srgb, var(--color-accent-cyan) 25%, transparent)' }}>
+                Score Progress
+              </span>
             </div>
 
             {/* Chart */}
-            <div className="flex items-end gap-3 pt-4">
+            <div className="flex items-end gap-3 pt-6 pb-2">
               {weeklyTrendData.map((d, i) => {
                 const h = (d.score / 100) * chartHeight;
                 const isToday = i === 6;
@@ -401,7 +450,7 @@ export default function AISummary() {
                         boxShadow: isToday ? '0 0 12px var(--shadow-glow-color, rgba(79,195,247,0.4))' : undefined,
                       }} />
                     </div>
-                    <span className="text-[10px] font-medium" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b' }}>{d.day}</span>
+                    <span className="text-[10px] font-semibold" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b' }}>{d.day}</span>
                   </div>
                 );
               })}
@@ -410,23 +459,51 @@ export default function AISummary() {
 
           {/* Dynamic Insights list */}
           <div className="col-span-2 space-y-3">
-            {dynamicInsights.map((ins, i) => (
-              <div key={i} className="card" style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${ins.color} 15%, transparent)`, padding: '14px' }}>
-                <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${ins.color}, transparent)` }} />
-                <div className="flex items-start gap-3">
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: `color-mix(in srgb, ${ins.color} 15%, transparent)` }}>
-                    <Zap size={13} style={{ color: ins.color }} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-xs font-semibold text-white">{ins.title}</p>
-                      <TrendIcon trend={ins.trend} />
+            {dynamicInsights.map((ins, i) => {
+              const IconComp = ins.icon;
+              return (
+                <div 
+                  key={i} 
+                  className="card rounded-2xl transition-all duration-200 hover:-translate-y-0.5" 
+                  style={{ 
+                    boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${ins.color} 18%, transparent)`, 
+                    background: 'linear-gradient(180deg, #111114 0%, #0c0c0e 100%)',
+                    padding: '16px' 
+                  }}
+                >
+                  <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${ins.color}, transparent)` }} />
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5" 
+                      style={{ 
+                        background: `color-mix(in srgb, ${ins.color} 14%, transparent)`,
+                        border: `1px solid color-mix(in srgb, ${ins.color} 25%, transparent)`,
+                        boxShadow: `0 0 14px ${ins.glow}`
+                      }}>
+                      <IconComp size={15} style={{ color: ins.color }} />
                     </div>
-                    <p className="text-[11px] leading-relaxed text-[#cbd5e1]">{ins.body}</p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-semibold text-white tracking-wide">{ins.title}</p>
+                          <TrendIcon trend={ins.trend} />
+                        </div>
+                        <span 
+                          className="text-[10px] px-2 py-0.5 rounded-full font-medium"
+                          style={{
+                            background: `color-mix(in srgb, ${ins.color} 10%, transparent)`,
+                            color: ins.color,
+                            border: `1px solid color-mix(in srgb, ${ins.color} 20%, transparent)`
+                          }}
+                        >
+                          {ins.badge}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#cbd5e1] font-normal">{ins.body}</p>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
