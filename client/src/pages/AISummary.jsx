@@ -42,6 +42,7 @@ export default function AISummary() {
   const [generating, setGenerating] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
   const [chartType, setChartType] = useState(() => localStorage.getItem('devflow_trend_chart_type') || 'bar');
+  const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
   const [dbData, setDbData] = useState(null);
   const [heatmapGrid, setHeatmapGrid] = useState([]);
   const [tokenMissing, setTokenMissing] = useState(false);
@@ -479,60 +480,169 @@ export default function AISummary() {
                 })}
               </div>
             ) : (
-              <div className="pt-4 pb-2 flex flex-col">
-                <div className="relative" style={{ height: chartHeight }}>
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 240 100" preserveAspectRatio="none">
+              <div className="pt-2 pb-2 flex flex-col">
+                <div className="relative" style={{ height: chartHeight + 10 }}>
+                  <svg className="w-full h-full overflow-visible" viewBox="0 0 280 120" preserveAspectRatio="none">
                     <defs>
                       <linearGradient id="trendLineArea" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--color-accent-cyan)" stopOpacity="0.35" />
+                        <stop offset="0%" stopColor="var(--color-accent-purple)" stopOpacity="0.32" />
+                        <stop offset="60%" stopColor="var(--color-accent-cyan)" stopOpacity="0.12" />
                         <stop offset="100%" stopColor="var(--color-accent-cyan)" stopOpacity="0.0" />
                       </linearGradient>
                       <linearGradient id="trendLineStroke" x1="0" y1="0" x2="1" y2="0">
                         <stop offset="0%" stopColor="var(--color-accent-purple)" />
+                        <stop offset="60%" stopColor="#7E57C2" />
                         <stop offset="100%" stopColor="var(--color-accent-cyan)" />
                       </linearGradient>
+                      <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
+                        <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="var(--color-accent-purple)" floodOpacity="0.5" />
+                      </filter>
                     </defs>
+
+                    {/* Subtle horizontal grid guide lines */}
+                    <line x1="10" y1="25" x2="270" y2="25" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 4" />
+                    <line x1="10" y1="65" x2="270" y2="65" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 4" />
+                    <line x1="10" y1="105" x2="270" y2="105" stroke="rgba(255,255,255,0.06)" />
+
                     {(() => {
                       const pts = weeklyTrendData.map((d, i) => ({
-                        x: 15 + i * (210 / 6),
-                        y: 85 - (d.score / 100) * 65,
+                        x: 18 + i * (244 / 6),
+                        y: 104 - Math.max(8, (d.score / 100) * 82),
                         data: d,
-                        isToday: i === 6
+                        isToday: i === 6,
+                        index: i
                       }));
+
                       let dPath = `M ${pts[0].x} ${pts[0].y}`;
                       for (let i = 0; i < pts.length - 1; i++) {
                         const mx = (pts[i].x + pts[i + 1].x) / 2;
                         dPath += ` C ${mx} ${pts[i].y}, ${mx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`;
                       }
-                      const area = `${dPath} L ${pts[pts.length - 1].x} 95 L ${pts[0].x} 95 Z`;
+                      const area = `${dPath} L ${pts[pts.length - 1].x} 108 L ${pts[0].x} 108 Z`;
+                      const activePt = hoveredPointIndex !== null ? pts[hoveredPointIndex] : null;
 
                       return (
                         <>
+                          {/* Area fill */}
                           <path d={area} fill="url(#trendLineArea)" />
-                          <path d={dPath} fill="none" stroke="url(#trendLineStroke)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                          {pts.map((p, idx) => (
-                            <g key={idx} className="group cursor-pointer">
-                              <circle
-                                cx={p.x}
-                                cy={p.y}
-                                r={p.isToday ? 5 : 3.5}
-                                fill={p.isToday ? 'var(--color-accent-cyan)' : '#161619'}
-                                stroke={p.isToday ? '#ffffff' : 'var(--color-accent-cyan)'}
-                                strokeWidth="2"
-                                style={{ filter: p.isToday ? 'drop-shadow(0 0 6px var(--color-accent-cyan))' : undefined }}
-                              />
-                            </g>
-                          ))}
+
+                          {/* Hover vertical guideline */}
+                          {activePt && (
+                            <line
+                              x1={activePt.x}
+                              y1={14}
+                              x2={activePt.x}
+                              y2={108}
+                              stroke="rgba(255,255,255,0.2)"
+                              strokeDasharray="2 3"
+                              strokeWidth="1"
+                            />
+                          )}
+
+                          {/* Main smooth curve */}
+                          <path
+                            d={dPath}
+                            fill="none"
+                            stroke="url(#trendLineStroke)"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            style={{ filter: 'url(#neonGlow)' }}
+                          />
+
+                          {/* Interactive data points */}
+                          {pts.map((p) => {
+                            const isHovered = hoveredPointIndex === p.index;
+                            return (
+                              <g
+                                key={p.index}
+                                className="cursor-pointer"
+                                onMouseEnter={() => setHoveredPointIndex(p.index)}
+                                onMouseLeave={() => setHoveredPointIndex(null)}
+                              >
+                                {/* Invisible larger touch/hover hit-box */}
+                                <circle cx={p.x} cy={p.y} r={16} fill="transparent" />
+
+                                {p.isToday ? (
+                                  <>
+                                    {/* Pulse beacon for current day */}
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.y}
+                                      r={isHovered ? 9 : 7}
+                                      fill="var(--color-accent-cyan)"
+                                      opacity="0.25"
+                                      className="animate-ping"
+                                      style={{ transformOrigin: `${p.x}px ${p.y}px` }}
+                                    />
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.y}
+                                      r={5}
+                                      fill="#ffffff"
+                                      stroke="var(--color-accent-cyan)"
+                                      strokeWidth="2.5"
+                                      style={{ filter: 'drop-shadow(0 0 8px rgba(79,195,247,0.9))' }}
+                                    />
+                                  </>
+                                ) : (
+                                  <>
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.y}
+                                      r={isHovered ? 4.5 : 3}
+                                      fill={isHovered ? '#ffffff' : 'var(--color-accent-purple)'}
+                                      stroke="#111114"
+                                      strokeWidth={isHovered ? 2 : 1.5}
+                                      style={{
+                                        filter: isHovered
+                                          ? 'drop-shadow(0 0 6px rgba(206,147,216,0.9))'
+                                          : 'drop-shadow(0 0 3px rgba(206,147,216,0.4))'
+                                      }}
+                                    />
+                                  </>
+                                )}
+                              </g>
+                            );
+                          })}
                         </>
                       );
                     })()}
                   </svg>
+
+                  {/* Floating tooltip on hover */}
+                  {hoveredPointIndex !== null && (
+                    <div
+                      className="absolute bottom-full mb-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold text-white pointer-events-none whitespace-nowrap z-20 transition-all"
+                      style={{
+                        left: `${(18 + hoveredPointIndex * (244 / 6)) / 280 * 100}%`,
+                        transform: 'translateX(-50%)',
+                        background: '#1c1c22',
+                        border: '1px solid rgba(255,255,255,0.15)',
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.6)'
+                      }}
+                    >
+                      <span className="text-[var(--color-accent-cyan)]">{weeklyTrendData[hoveredPointIndex]?.day}:</span> {weeklyTrendData[hoveredPointIndex]?.commits} commits ({weeklyTrendData[hoveredPointIndex]?.score} pts)
+                    </div>
+                  )}
                 </div>
-                <div className="flex justify-between items-center px-1 mt-2">
+
+                {/* Day Labels below chart */}
+                <div className="flex justify-between items-center px-1.5 mt-2">
                   {weeklyTrendData.map((d, i) => {
                     const isToday = i === 6;
+                    const isHovered = hoveredPointIndex === i;
                     return (
-                      <span key={d.day} className="text-[10px] font-semibold text-center" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b', minWidth: 20 }}>
+                      <span
+                        key={d.day}
+                        onMouseEnter={() => setHoveredPointIndex(i)}
+                        onMouseLeave={() => setHoveredPointIndex(null)}
+                        className="text-[10px] font-semibold text-center cursor-pointer transition-colors"
+                        style={{
+                          color: isHovered ? '#ffffff' : isToday ? 'var(--color-accent-cyan)' : '#64748b',
+                          minWidth: 20
+                        }}
+                      >
                         {d.day}
                       </span>
                     );
