@@ -263,14 +263,32 @@ export default function Settings() {
         provider: session.user?.app_metadata?.provider || 'github',
       });
 
-      // Load remote settings if available
+      // Load remote settings if available without wiping existing local choices
       try {
         const res = await store.apiGet('/api/settings', () => ({}));
         if (res && res.user_id) {
-          setSelectedAccent(res.accent || '#FFFFFF');
-          setTheme(res.theme || 'dark');
-          setReduceMotion(res.reduce_motion === true);
-          setFontSize(res.font_size || 'medium');
+          const localAccent = localStorage.getItem('devflow_accent');
+          const localTheme = localStorage.getItem('devflow_theme');
+          const localFontSize = localStorage.getItem('devflow_font_size');
+          const localReduceMotion = localStorage.getItem('devflow_reduce_motion');
+
+          const finalAccent = localAccent || res.accent || '#FFFFFF';
+          const finalTheme = localTheme || res.theme || 'dark';
+          const finalFontSize = localFontSize || res.font_size || 'medium';
+          const finalReduceMotion = localReduceMotion !== null ? localReduceMotion === 'true' : (res.reduce_motion === true);
+
+          setSelectedAccent(finalAccent);
+          setTheme(finalTheme);
+          setFontSize(finalFontSize);
+          setReduceMotion(finalReduceMotion);
+
+          localStorage.setItem('devflow_accent', finalAccent);
+          localStorage.setItem('devflow_theme', finalTheme);
+          localStorage.setItem('devflow_font_size', finalFontSize);
+          localStorage.setItem('devflow_reduce_motion', String(finalReduceMotion));
+
+          applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
+
           if (res.email_notifications) {
             setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
             if (res.email_notifications.targetEmail) {
@@ -283,6 +301,27 @@ export default function Settings() {
       }
     });
   }, []);
+
+  const handleThemeChange = (newTheme) => {
+    setTheme(newTheme);
+    localStorage.setItem('devflow_theme', newTheme);
+    applyThemeSettings({ theme: newTheme, accent: selectedAccent, fontSize, reduceMotion });
+    store.apiPost('/api/settings', { theme: newTheme, accent: selectedAccent, fontSize, reduceMotion }).catch(() => {});
+  };
+
+  const handleAccentChange = (newAccent) => {
+    setSelectedAccent(newAccent);
+    localStorage.setItem('devflow_accent', newAccent);
+    applyThemeSettings({ theme, accent: newAccent, fontSize, reduceMotion });
+    store.apiPost('/api/settings', { theme, accent: newAccent, fontSize, reduceMotion }).catch(() => {});
+  };
+
+  const handleFontSizeChange = (newSize) => {
+    setFontSize(newSize);
+    localStorage.setItem('devflow_font_size', newSize);
+    applyThemeSettings({ theme, accent: selectedAccent, fontSize: newSize, reduceMotion });
+    store.apiPost('/api/settings', { theme, accent: selectedAccent, fontSize: newSize, reduceMotion }).catch(() => {});
+  };
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
@@ -454,8 +493,6 @@ export default function Settings() {
                       { label: 'Full Name', value: ghProfile?.name },
                       { label: 'Username', value: ghProfile?.username ? `@${ghProfile.username}` : undefined },
                       { label: 'Email', value: ghProfile?.email },
-                      { label: 'Bio', value: ghProfile?.bio },
-                      { label: 'Location', value: ghProfile?.location },
                     ].map(({ label, value }) => (
                       <div key={label}
                         className="flex items-start justify-between py-3 px-1"
@@ -511,7 +548,7 @@ export default function Settings() {
                       return (
                         <button
                           key={label}
-                          onClick={() => setTheme(label.toLowerCase())}
+                          onClick={() => handleThemeChange(label.toLowerCase())}
                           className="flex items-center gap-3 p-4 rounded-xl transition-all animate-none"
                           style={
                             active
@@ -547,7 +584,7 @@ export default function Settings() {
                     {accentColors.map((c) => (
                       <button
                         key={c.value}
-                        onClick={() => setSelectedAccent(c.value)}
+                        onClick={() => handleAccentChange(c.value)}
                         className="relative w-9 h-9 rounded-full transition-all hover:scale-110"
                         style={{
                           background: c.value,
@@ -577,7 +614,7 @@ export default function Settings() {
                     {['small', 'medium', 'large'].map((size) => (
                       <button
                         key={size}
-                        onClick={() => setFontSize(size)}
+                        onClick={() => handleFontSizeChange(size)}
                         className="flex flex-col items-center gap-2 p-3 rounded-xl transition-all capitalize"
                         style={
                           fontSize === size

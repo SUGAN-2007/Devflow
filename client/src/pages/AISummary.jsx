@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound, Flame, HeartPulse, CheckCircle2, GitCommit, Bot, MessageSquareQuote } from 'lucide-react';
+import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound, Flame, HeartPulse, CheckCircle2, GitCommit, Bot, MessageSquareQuote, BarChart2 } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import axios from 'axios';
 import { supabase } from '../supabase';
@@ -41,6 +41,7 @@ function sanitizeSummary(raw) {
 export default function AISummary() {
   const [generating, setGenerating] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
+  const [chartType, setChartType] = useState(() => localStorage.getItem('devflow_trend_chart_type') || 'bar');
   const [dbData, setDbData] = useState(null);
   const [heatmapGrid, setHeatmapGrid] = useState([]);
   const [tokenMissing, setTokenMissing] = useState(false);
@@ -228,18 +229,22 @@ export default function AISummary() {
   });
 
   const chartHeight = 120;
+  const hasWaveMomentum = commitsToday > 0;
+  const waveColor = hasWaveMomentum ? '#FFAB40' : 'var(--color-accent-purple)';
+  const waveGlow = hasWaveMomentum ? 'rgba(255, 171, 64, 0.25)' : 'var(--shadow-glow-purple, rgba(206, 147, 216, 0.25))';
+  const waveBadge = hasWaveMomentum ? 'High Momentum' : 'Sync Required';
 
   // Static/dynamic insights matching user activities with tailored badges and icons
   const dynamicInsights = [
     {
       title: 'Current Productivity Wave',
-      badge: commitsToday > 0 ? 'High Momentum' : 'Sync Required',
+      badge: waveBadge,
       body: commitsToday > 0
         ? `You completed ${commitsToday} commit(s) today. Your code contribution rate is currently above your 14-day average of ${avgCommits}/day.`
         : 'No code commits recorded today. Tackle a quick task or sync updates to maintain development momentum.',
       icon: Flame,
-      color: '#FFAB40',
-      glow: 'rgba(255, 171, 64, 0.25)',
+      color: waveColor,
+      glow: waveGlow,
       trend: commitsToday > 0 ? 'up' : 'down'
     },
     {
@@ -417,7 +422,7 @@ export default function AISummary() {
         </div>
 
         <div className="grid grid-cols-3 gap-5">
-          {/* Weekly Trend Chart */}
+          {/* Weekly Trend Chart with Bar/Line toggle */}
           <div className="card col-span-1 rounded-2xl p-5" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 15%, transparent)', background: 'linear-gradient(180deg, #111114 0%, #0d0d10 100%)' }}>
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
             <div className="flex items-center justify-between mb-2">
@@ -425,36 +430,116 @@ export default function AISummary() {
                 <h3 className="text-sm font-semibold text-white tracking-wide">Weekly Trend</h3>
                 <p className="text-[11px] text-[#64748b]">7-day velocity score</p>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium" style={{ background: 'color-mix(in srgb, var(--color-accent-cyan) 12%, transparent)', color: 'var(--color-accent-cyan)', border: '1px solid color-mix(in srgb, var(--color-accent-cyan) 25%, transparent)' }}>
-                Score Progress
-              </span>
+              <div className="flex items-center gap-1 p-0.5 rounded-lg" style={{ background: '#1c1c21', border: '1px solid #2b2b32' }}>
+                <button
+                  type="button"
+                  onClick={() => { setChartType('bar'); localStorage.setItem('devflow_trend_chart_type', 'bar'); }}
+                  className="p-1 rounded-md transition-all"
+                  style={chartType === 'bar' ? { background: 'color-mix(in srgb, var(--color-accent-cyan) 22%, transparent)', color: 'var(--color-accent-cyan)' } : { color: '#64748b' }}
+                  title="Bar Graph"
+                >
+                  <BarChart2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setChartType('line'); localStorage.setItem('devflow_trend_chart_type', 'line'); }}
+                  className="p-1 rounded-md transition-all"
+                  style={chartType === 'line' ? { background: 'color-mix(in srgb, var(--color-accent-cyan) 22%, transparent)', color: 'var(--color-accent-cyan)' } : { color: '#64748b' }}
+                  title="Line Graph"
+                >
+                  <TrendingUp size={13} />
+                </button>
+              </div>
             </div>
 
-            {/* Chart */}
-            <div className="flex items-end gap-3 pt-6 pb-2">
-              {weeklyTrendData.map((d, i) => {
-                const h = (d.score / 100) * chartHeight;
-                const isToday = i === 6;
-                return (
-                  <div key={d.day} className="flex flex-col items-center gap-2 flex-1">
-                    <div className="relative group" style={{ height: chartHeight, display: 'flex', alignItems: 'flex-end' }}>
-                      <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded text-[10px] text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 whitespace-nowrap"
-                        style={{ background: '#27272B', border: '1px solid #3a3a3f' }}>
-                        Commits: {d.commits}
+            {/* Chart: Bar or Line */}
+            {chartType === 'bar' ? (
+              <div className="flex items-end gap-3 pt-6 pb-2">
+                {weeklyTrendData.map((d, i) => {
+                  const h = (d.score / 100) * chartHeight;
+                  const isToday = i === 6;
+                  return (
+                    <div key={d.day} className="flex flex-col items-center gap-2 flex-1">
+                      <div className="relative group" style={{ height: chartHeight, display: 'flex', alignItems: 'flex-end' }}>
+                        <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded text-[10px] text-white opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 whitespace-nowrap"
+                          style={{ background: '#27272B', border: '1px solid #3a3a3f' }}>
+                          Commits: {d.commits}
+                        </div>
+                        <div className="rounded-t-md transition-all duration-300" style={{
+                          width: '100%',
+                          minWidth: 16,
+                          height: Math.max(h, 8),
+                          background: isToday ? 'var(--background-image-cyan-gradient)' : `color-mix(in srgb, var(--color-accent-cyan) ${Math.round((0.15 + (d.score / 100) * 0.35) * 100)}%, transparent)`,
+                          boxShadow: isToday ? '0 0 12px var(--shadow-glow-color, rgba(79,195,247,0.4))' : undefined,
+                        }} />
                       </div>
-                      <div className="rounded-t-md transition-all duration-300" style={{
-                        width: '100%',
-                        minWidth: 16,
-                        height: Math.max(h, 8),
-                        background: isToday ? 'var(--background-image-cyan-gradient)' : `color-mix(in srgb, var(--color-accent-cyan) ${Math.round((0.15 + (d.score / 100) * 0.35) * 100)}%, transparent)`,
-                        boxShadow: isToday ? '0 0 12px var(--shadow-glow-color, rgba(79,195,247,0.4))' : undefined,
-                      }} />
+                      <span className="text-[10px] font-semibold" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b' }}>{d.day}</span>
                     </div>
-                    <span className="text-[10px] font-semibold" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b' }}>{d.day}</span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="pt-4 pb-2 flex flex-col">
+                <div className="relative" style={{ height: chartHeight }}>
+                  <svg className="w-full h-full overflow-visible" viewBox="0 0 240 100" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="trendLineArea" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--color-accent-cyan)" stopOpacity="0.35" />
+                        <stop offset="100%" stopColor="var(--color-accent-cyan)" stopOpacity="0.0" />
+                      </linearGradient>
+                      <linearGradient id="trendLineStroke" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stopColor="var(--color-accent-purple)" />
+                        <stop offset="100%" stopColor="var(--color-accent-cyan)" />
+                      </linearGradient>
+                    </defs>
+                    {(() => {
+                      const pts = weeklyTrendData.map((d, i) => ({
+                        x: 15 + i * (210 / 6),
+                        y: 85 - (d.score / 100) * 65,
+                        data: d,
+                        isToday: i === 6
+                      }));
+                      let dPath = `M ${pts[0].x} ${pts[0].y}`;
+                      for (let i = 0; i < pts.length - 1; i++) {
+                        const mx = (pts[i].x + pts[i + 1].x) / 2;
+                        dPath += ` C ${mx} ${pts[i].y}, ${mx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`;
+                      }
+                      const area = `${dPath} L ${pts[pts.length - 1].x} 95 L ${pts[0].x} 95 Z`;
+
+                      return (
+                        <>
+                          <path d={area} fill="url(#trendLineArea)" />
+                          <path d={dPath} fill="none" stroke="url(#trendLineStroke)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                          {pts.map((p, idx) => (
+                            <g key={idx} className="group cursor-pointer">
+                              <circle
+                                cx={p.x}
+                                cy={p.y}
+                                r={p.isToday ? 5 : 3.5}
+                                fill={p.isToday ? 'var(--color-accent-cyan)' : '#161619'}
+                                stroke={p.isToday ? '#ffffff' : 'var(--color-accent-cyan)'}
+                                strokeWidth="2"
+                                style={{ filter: p.isToday ? 'drop-shadow(0 0 6px var(--color-accent-cyan))' : undefined }}
+                              />
+                            </g>
+                          ))}
+                        </>
+                      );
+                    })()}
+                  </svg>
+                </div>
+                <div className="flex justify-between items-center px-1 mt-2">
+                  {weeklyTrendData.map((d, i) => {
+                    const isToday = i === 6;
+                    return (
+                      <span key={d.day} className="text-[10px] font-semibold text-center" style={{ color: isToday ? 'var(--color-accent-cyan)' : '#64748b', minWidth: 20 }}>
+                        {d.day}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Dynamic Insights list */}

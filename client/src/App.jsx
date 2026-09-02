@@ -210,11 +210,16 @@ export default function App() {
             headers: { 'Authorization': `Bearer ${session.access_token}` }
           });
           if (res.data && res.data.user_id) {
+            const localTheme = localStorage.getItem('devflow_theme');
+            const localAccent = localStorage.getItem('devflow_accent');
+            const localFontSize = localStorage.getItem('devflow_font_size');
+            const localReduceMotion = localStorage.getItem('devflow_reduce_motion');
+
             const remoteSettings = {
-              theme: res.data.theme || 'dark',
-              accent: res.data.accent || '#FFFFFF',
-              fontSize: res.data.font_size || 'medium',
-              reduceMotion: res.data.reduce_motion === true
+              theme: localTheme || res.data.theme || 'dark',
+              accent: localAccent || res.data.accent || '#FFFFFF',
+              fontSize: localFontSize || res.data.font_size || 'medium',
+              reduceMotion: localReduceMotion !== null ? localReduceMotion === 'true' : (res.data.reduce_motion === true)
             };
             localStorage.setItem('devflow_theme', remoteSettings.theme);
             localStorage.setItem('devflow_accent', remoteSettings.accent);
