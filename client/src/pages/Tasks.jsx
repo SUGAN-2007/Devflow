@@ -26,7 +26,10 @@ const DEFAULT_COLUMNS = [
 /** Merge flat stored tasks back into kanban column structure */
 function buildColumns(storedTasks) {
   const cols = DEFAULT_COLUMNS.map((c) => ({ ...c, tasks: [] }));
-  storedTasks.forEach((t) => {
+  const seenIds = new Set();
+  (storedTasks || []).forEach((t) => {
+    if (!t || !t.id || seenIds.has(t.id)) return;
+    seenIds.add(t.id);
     const col = cols.find((c) => c.id === (t.colId || 'todo'));
     if (col) col.tasks.push(t);
   });
@@ -69,64 +72,52 @@ function buildDateGroups(columns) {
     if (!groups[key]) groups[key] = { dateLabel: formatDateKey(t.createdAt), tasks: [] };
     groups[key].tasks.push(t);
   });
-  // Sort tasks within each group by time
-  Object.values(groups).forEach((g) => {
-    g.tasks.sort((a, b) => {
-      const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      return ta - tb;
-    });
-  });
-  // Sort date groups newest first
-  return Object.entries(groups)
-    .sort(([ka], [kb]) => new Date(kb).getTime() - new Date(ka).getTime())
-    .map(([, g]) => g);
+  return Object.values(groups);
 }
 
-function TaskCard({ task, onMove, fromCol, columns, onDelete }) {
-  const p = priorityConfig[task.priority];
+function TaskCard({ task, fromCol, columns, onMove, onDelete }) {
   const [showOptionsModal, setShowOptionsModal] = useState(false);
-  const createdLabel = formatDateTime(task.createdAt);
+  const p = priorityConfig[task.priority] || priorityConfig.medium;
+
   return (
     <>
-      <div className="card group transition-all duration-150 relative" style={{ padding: '14px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)' }}>
-        <div className="flex items-start gap-2 mb-3">
-          <GripVertical size={12} className="flex-shrink-0 mt-0.5 cursor-grab" style={{ color: '#475569' }} />
-          <p className="text-sm leading-snug flex-1 text-white">{task.title}</p>
-          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            <button onClick={() => setShowOptionsModal(true)} className="text-xs w-6 h-6 flex items-center justify-center rounded hover:bg-white/10"
-              style={{ color: '#cbd5e1' }}>⋯</button>
-            <button onClick={() => onDelete(task.id, fromCol)} className="text-xs w-6 h-6 flex items-center justify-center rounded hover:bg-[#EF9A9A]/15"
-              style={{ color: '#EF9A9A' }} title="Delete Task">
-              <Trash2 size={12} />
-            </button>
+      <div
+        className="card p-3.5 space-y-2 cursor-pointer transition-all rounded-xl border border-[#27272B] hover:border-slate-600 group relative"
+        style={{ background: '#0e0e10', boxShadow: '0 4px 12px rgba(0,0,0,0.3)' }}
+        onClick={() => setShowOptionsModal(true)}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-xs text-white leading-relaxed font-medium flex-1">{task.title}</p>
+          <GripVertical size={13} className="text-[#334155] group-hover:text-[#64748b] transition-colors flex-shrink-0 mt-0.5" />
+        </div>
+
+        <div className="flex items-center justify-between pt-1">
+          <span className="badge text-[10px]" style={{ background: p.bg, color: p.color }}>
+            {p.label}
+          </span>
+          <div className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-black"
+            style={{ background: avatarMap[task.assignee] || 'var(--color-accent-purple)' }}>
+            {task.assignee || 'JD'}
           </div>
         </div>
-        <div className="flex items-center gap-2 pl-5">
-          <span className="badge" style={{ background: p.bg, color: p.color, border: `1px solid ${p.color}30` }}>{p.label}</span>
-          <div className="ml-auto w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0"
-            style={{ background: avatarMap[task.assignee] || 'var(--color-accent-cyan)', color: '#0D0D0F' }} title={task.assignee}>
-            {task.assignee}
-          </div>
-        </div>
-        {createdLabel && (
-          <p className="pl-5 mt-2 text-[10px]" style={{ color: '#475569' }}>{createdLabel}</p>
+
+        {task.createdAt && (
+          <p className="text-[10px] font-mono mt-1" style={{ color: '#475569' }}>
+            {formatDateTime(task.createdAt)}
+          </p>
         )}
       </div>
 
       {showOptionsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}
-          onClick={() => setShowOptionsModal(false)}>
-          <div className="rounded-2xl p-6 w-full max-w-xs" style={{ background: '#161619', border: '1px solid #27272B', boxShadow: '0 24px 64px rgba(0,0,0,0.5)' }}
-            onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-semibold text-white">Task Options</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.7)' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowOptionsModal(false); }}>
+          <div className="rounded-2xl p-5 w-full max-w-sm mx-4 space-y-4" style={{ background: '#0e0e10', border: '1px solid #27272B', boxShadow: '0 24px 64px rgba(0,0,0,0.6)' }}>
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+              <h3 className="text-sm font-semibold text-white truncate max-w-[240px]">{task.title}</h3>
               <button onClick={() => setShowOptionsModal(false)} style={{ color: '#64748b' }}><X size={15} /></button>
             </div>
-            
-            <p className="text-xs text-[#cbd5e1] mb-4 bg-white/[0.02] p-3 rounded-lg border border-white/[0.04] max-h-24 overflow-y-auto">{task.title}</p>
-            
-            <div className="space-y-4">
+
+            <div className="space-y-3">
               <div>
                 <span className="text-[10px] uppercase font-bold tracking-wider text-[#475569] block mb-2">Move Column</span>
                 <div className="flex flex-col gap-2">
@@ -159,34 +150,38 @@ function TaskCard({ task, onMove, fromCol, columns, onDelete }) {
 function AddTaskForm({ colId, onAdd, onCancel }) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('medium');
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = () => {
-    if (!title.trim()) return;
-    onAdd(colId, { id: `t${Date.now()}`, title: title.trim(), priority, tags: [], assignee: 'JD', createdAt: new Date().toISOString() });
+  const submit = (e) => {
+    if (e) e.preventDefault();
+    if (!title.trim() || submitting) return;
+    setSubmitting(true);
+    const taskId = `t${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    onAdd(colId, { id: taskId, title: title.trim(), priority, tags: [], assignee: 'JD', createdAt: new Date().toISOString() });
     setTitle('');
   };
 
   return (
-    <div className="rounded-lg p-3 space-y-2" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
+    <form onSubmit={submit} className="rounded-lg p-3 space-y-2" style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)' }}>
       <input className="input text-xs w-full" placeholder="Task title..." value={title} autoFocus
         onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') onCancel(); }} />
+        onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }} />
       <div className="flex items-center gap-2">
         <select className="input text-xs flex-1 py-1" value={priority} onChange={(e) => setPriority(e.target.value)}>
           <option value="high">High</option>
           <option value="medium">Medium</option>
           <option value="low">Low</option>
         </select>
-        <button onClick={submit} className="w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer"
+        <button type="submit" disabled={submitting} className="w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer"
           style={{ background: 'rgba(165,214,167,0.2)', color: '#A5D6A7' }}>
           <Check size={13} />
         </button>
-        <button onClick={onCancel} className="w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer"
+        <button type="button" onClick={onCancel} className="w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer"
           style={{ color: '#64748b' }}>
           <X size={13} />
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -271,6 +266,7 @@ export default function Tasks() {
   const [filter, setFilter] = useState('All');
   const [showFilter, setShowFilter] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [modalSubmitting, setModalSubmitting] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', priority: 'medium', colId: 'todo' });
   const [viewMode, setViewMode] = useState('kanban'); // 'kanban' | 'date'
 
@@ -368,12 +364,22 @@ export default function Tasks() {
   const doneTasks = columns.find((c) => c.id === 'done')?.tasks.length ?? 0;
 
   const addTask = async (colId, task) => {
-    const taskWithTime = { ...task, colId, createdAt: task.createdAt || new Date().toISOString() };
-    setColumns((prev) => {
-      const next = prev.map((c) => c.id === colId ? { ...c, tasks: [...c.tasks, taskWithTime] } : c);
-      store.setTasks(flattenColumns(next));
-      return next;
-    });
+    const taskWithTime = {
+      id: task.id || `t${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      ...task,
+      colId,
+      createdAt: task.createdAt || new Date().toISOString()
+    };
+    
+    // Check if task with this ID already exists
+    const currentTasks = store.getTasks();
+    if (currentTasks.some((t) => t.id === taskWithTime.id)) {
+      return;
+    }
+
+    const nextTasks = [...currentTasks, taskWithTime];
+    store.setTasks(nextTasks);
+    setColumns(buildColumns(nextTasks));
     setAddingTo(null);
 
     try {
@@ -384,19 +390,16 @@ export default function Tasks() {
   };
 
   const moveTask = async (taskId, fromId, toId) => {
-    let moved;
-    setColumns((prev) => {
-      const next = prev.map((c) => {
-        if (c.id === fromId) {
-          moved = c.tasks.find((t) => t.id === taskId);
-          return { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) };
-        }
-        return c;
-      });
-      const updatedCols = next.map((c) => c.id === toId && moved ? { ...c, tasks: [...c.tasks, { ...moved, colId: toId }] } : c);
-      store.setTasks(flattenColumns(updatedCols));
-      return updatedCols;
+    let moved = null;
+    const currentTasks = store.getTasks().map((t) => {
+      if (t.id === taskId) {
+        moved = { ...t, colId: toId };
+        return moved;
+      }
+      return t;
     });
+    store.setTasks(currentTasks);
+    setColumns(buildColumns(currentTasks));
     
     if (moved) {
       store.apiPut(`/api/tasks/${taskId}`, {
@@ -407,11 +410,9 @@ export default function Tasks() {
   };
 
   const deleteTask = async (taskId, colId) => {
-    setColumns((prev) => {
-      const next = prev.map((c) => c.id === colId ? { ...c, tasks: c.tasks.filter((t) => t.id !== taskId) } : c);
-      store.setTasks(flattenColumns(next));
-      return next;
-    });
+    const currentTasks = store.getTasks().filter((t) => t.id !== taskId);
+    store.setTasks(currentTasks);
+    setColumns(buildColumns(currentTasks));
     try {
       await store.apiDelete(`/api/tasks/${taskId}`);
     } catch (err) {
@@ -420,11 +421,21 @@ export default function Tasks() {
   };
 
   const addTaskFromModal = () => {
-    if (!newTask.title.trim()) return;
-    const task = { id: `t${Date.now()}`, title: newTask.title.trim(), priority: newTask.priority, tags: [], assignee: 'JD', createdAt: new Date().toISOString() };
-    addTask(newTask.colId, task);
+    if (!newTask.title.trim() || modalSubmitting) return;
+    setModalSubmitting(true);
+    const task = {
+      id: `t${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      title: newTask.title.trim(),
+      priority: newTask.priority,
+      tags: [],
+      assignee: 'JD',
+      colId: newTask.colId || 'todo',
+      createdAt: new Date().toISOString()
+    };
+    addTask(task.colId, task);
     setNewTask({ title: '', priority: 'medium', colId: 'todo' });
     setShowAddModal(false);
+    setTimeout(() => setModalSubmitting(false), 300);
   };
 
   const handleAiGenerate = async () => {

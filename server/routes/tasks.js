@@ -15,7 +15,17 @@ router.get('/', authMiddleware, async (req, res) => {
       .eq('user_id', req.user.id);
       
     if (error) throw error;
-    res.json(data || []);
+    const formatted = (data || []).map((t) => ({
+      id: t.id,
+      title: t.title,
+      priority: t.priority,
+      colId: t.col_id || t.colId || 'todo',
+      tags: t.tags || [],
+      assignee: t.assignee || 'JD',
+      due_date: t.due_date,
+      createdAt: t.created_at || t.createdAt || new Date().toISOString(),
+    }));
+    res.json(formatted);
   } catch (err) {
     console.error('Error fetching tasks:', err.message);
     res.status(500).json({ error: 'Internal server error' });
@@ -24,13 +34,14 @@ router.get('/', authMiddleware, async (req, res) => {
 
 // Create task
 router.post('/', authMiddleware, async (req, res) => {
-  const { id, title, priority, colId, tags = [], assignee = 'JD', due_date } = req.body;
+  const { id, title, priority, colId, col_id, tags = [], assignee = 'JD', due_date } = req.body;
+  const finalColId = colId || col_id || 'todo';
   try {
     const { data, error } = await supabase
       .from('tasks')
-      .insert([
-        { id, user_id: req.user.id, title, priority, col_id: colId, tags, assignee, due_date }
-      ])
+      .upsert([
+        { id, user_id: req.user.id, title, priority, col_id: finalColId, tags, assignee, due_date }
+      ], { onConflict: 'id' })
       .select()
       .single();
       
@@ -62,7 +73,16 @@ router.post('/', authMiddleware, async (req, res) => {
     // Silently index into RAG — non-blocking
     syncTask(req.user.id, data).catch(e => console.warn('[RAG] Task index failed:', e.message));
 
-    res.status(201).json(data);
+    res.status(201).json({
+      id: data.id,
+      title: data.title,
+      priority: data.priority,
+      colId: data.col_id || 'todo',
+      tags: data.tags || [],
+      assignee: data.assignee || 'JD',
+      due_date: data.due_date,
+      createdAt: data.created_at || new Date().toISOString(),
+    });
   } catch (err) {
     console.error('Error creating task:', err.message);
     res.status(500).json({ error: 'Internal server error' });
