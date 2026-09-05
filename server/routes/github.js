@@ -408,12 +408,12 @@ router.get('/heatmap', async (req, res) => {
       }
     });
 
-    // Build 16-week grid (112 days), starting from today going back
+    // Build 52-week grid (364 days), starting from today going back
     const grid = [];
     const today = new Date();
     const utcToday = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
 
-    for (let i = 111; i >= 0; i--) {
+    for (let i = 363; i >= 0; i--) {
       const d = new Date(utcToday);
       d.setUTCDate(utcToday.getUTCDate() - i);
       const key = d.toISOString().split('T')[0];

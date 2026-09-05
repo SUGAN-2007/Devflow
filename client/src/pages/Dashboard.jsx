@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { GitCommit, Star, AlertCircle, Clock, Sparkles, CheckCircle2, Circle, Plus, X, RefreshCw, ExternalLink } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { GitCommit, Star, AlertCircle, Clock, Sparkles, CheckCircle2, Circle, Plus, X, RefreshCw, ExternalLink, TrendingUp, Flame, Zap, BarChart2 } from 'lucide-react';
 import axios from 'axios';
 import { supabase } from '../supabase';
 import { store } from '../store';
@@ -16,34 +16,151 @@ const iconMap = {
   PullRequestEvent: GitCommit,
 };
 
-// ---------- Commit Heatmap (GitHub-style, black & white) ----------
+// ---------- Commit Heatmap (52-Week Theme-Matched Calendar + Velocity Chart) ----------
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const DAY_LABELS  = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
 function CommitHeatmap({ grid }) {
-  const CELL = 11;   // px per cell
+  const CELL = 10;   // px per cell
   const GAP  = 3;    // px gap
+  const [hoveredCell, setHoveredCell] = useState(null);
+  const [hoveredBar, setHoveredBar] = useState(null);
 
-  // B&W intensity levels — empty = very dark, max = white
-  const getColor = (count, maxCount) => {
-    if (count === 0) return '#1e1e22';
-    const intensity = Math.min(count / Math.max(maxCount, 1), 1);
-    if (intensity < 0.25) return '#4a4a52';
-    if (intensity < 0.5)  return '#787882';
-    if (intensity < 0.75) return '#b0b0bc';
-    return '#e8e8f0';
+  // Read active appearance accent from settings/localStorage
+  const rawAccent = typeof window !== 'undefined' ? (localStorage.getItem('devflow_accent') || '#A5D6A7') : '#A5D6A7';
+  const accent = (rawAccent.includes('gradient') || !rawAccent) ? '#A5D6A7' : rawAccent;
+
+  // Guarantee a full 52-week (364 days) dataset so heatmap spans properly
+  const fullGrid = useMemo(() => {
+    if (!grid || grid.length === 0) return [];
+    if (grid.length >= 364) return grid;
+
+    // Pad backwards to 364 days if fewer days provided
+    const padded = [];
+    const firstDate = new Date((grid[0]?.date || new Date().toISOString().split('T')[0]) + 'T00:00:00');
+    const needed = 364 - grid.length;
+    for (let i = needed; i > 0; i--) {
+      const d = new Date(firstDate);
+      d.setDate(d.getDate() - i);
+      padded.push({ date: d.toISOString().split('T')[0], count: 0 });
+    }
+    return [...padded, ...grid];
+  }, [grid]);
+
+  // Dynamic theme-matched palette with high opacity & contrast
+  const getColorStyle = (count) => {
+    if (count <= 0) {
+      return {
+        background: '#1d1d22',
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+      };
+    }
+    if (count <= 2) {
+      return {
+        background: `color-mix(in srgb, ${accent} 45%, #18181d)`,
+        border: `1px solid color-mix(in srgb, ${accent} 60%, transparent)`,
+      };
+    }
+    if (count <= 5) {
+      return {
+        background: `color-mix(in srgb, ${accent} 70%, #18181d)`,
+        border: `1px solid color-mix(in srgb, ${accent} 80%, transparent)`,
+      };
+    }
+    if (count <= 9) {
+      return {
+        background: `color-mix(in srgb, ${accent} 90%, #18181d)`,
+        border: `1px solid ${accent}`,
+      };
+    }
+    return {
+      background: accent,
+      border: '1px solid #ffffff',
+      boxShadow: `0 0 12px color-mix(in srgb, ${accent} 70%, transparent)`,
+    };
   };
 
-  if (!grid || grid.length === 0) {
-    // Loading skeleton — mimics GitHub layout
+  // Calculate analytics & trends from commit grid
+  const stats = useMemo(() => {
+    if (!fullGrid || fullGrid.length === 0) {
+      return {
+        currentStreak: 0,
+        longestStreak: 0,
+        weeklyAvg: '0.0',
+        busiestDay: '—',
+        weeklyTrend: [],
+      };
+    }
+
+    const nonNegative = fullGrid.filter((d) => d && d.count >= 0);
+
+    // 1. Calculate streaks
+    let currentStreak = 0;
+    let tempStreak = 0;
+    let longestStreak = 0;
+
+    for (let i = 0; i < nonNegative.length; i++) {
+      if (nonNegative[i].count > 0) {
+        tempStreak++;
+        if (tempStreak > longestStreak) longestStreak = tempStreak;
+      } else {
+        tempStreak = 0;
+      }
+    }
+
+    for (let i = nonNegative.length - 1; i >= 0; i--) {
+      if (nonNegative[i].count > 0) {
+        currentStreak++;
+      } else if (i === nonNegative.length - 1) {
+        continue;
+      } else {
+        break;
+      }
+    }
+
+    // 2. Day of week distribution (Mon=0 ... Sun=6)
+    const dayCounts = [0, 0, 0, 0, 0, 0, 0];
+    nonNegative.forEach((d) => {
+      if (d.date && d.count > 0) {
+        const dow = (new Date(d.date + 'T00:00:00').getDay() + 6) % 7;
+        dayCounts[dow] += d.count;
+      }
+    });
+    const maxDayIdx = dayCounts.indexOf(Math.max(...dayCounts));
+    const busiestDay = Math.max(...dayCounts) > 0 ? DAY_LABELS[maxDayIdx] : '—';
+
+    // 3. Weekly trend for last 12 weeks
+    const totalCommits = nonNegative.reduce((s, d) => s + (d.count > 0 ? d.count : 0), 0);
+    const totalWeeks = Math.max(Math.ceil(nonNegative.length / 7), 1);
+    const weeklyAvg = (totalCommits / totalWeeks).toFixed(1);
+
+    const weeklyTrend = [];
+    for (let i = 0; i < nonNegative.length; i += 7) {
+      const chunk = nonNegative.slice(i, i + 7);
+      const sum = chunk.reduce((s, d) => s + (d.count > 0 ? d.count : 0), 0);
+      const firstDate = chunk[0]?.date ? new Date(chunk[0].date + 'T00:00:00') : null;
+      const label = firstDate ? `${MONTH_NAMES[firstDate.getMonth()]} ${firstDate.getDate()}` : `W${weeklyTrend.length + 1}`;
+      weeklyTrend.push({ label, sum });
+    }
+
+    return {
+      currentStreak,
+      longestStreak,
+      weeklyAvg,
+      busiestDay,
+      weeklyTrend: weeklyTrend.slice(-12),
+    };
+  }, [fullGrid]);
+
+  if (!fullGrid || fullGrid.length === 0) {
     return (
-      <div style={{ overflowX: 'auto' }}>
+      <div className="overflow-x-auto custom-scrollbar pb-2">
         <div className="flex gap-1">
-          {Array.from({ length: 16 }).map((_, wi) => (
+          {Array.from({ length: 52 }).map((_, wi) => (
             <div key={wi} className="flex flex-col gap-1">
               {Array.from({ length: 7 }).map((_, di) => (
-                <div key={di} className="rounded-sm animate-pulse"
-                  style={{ width: CELL, height: CELL, background: '#1e1e22' }} />
+                <div key={di} className="rounded-[2px] animate-pulse"
+                  style={{ width: CELL, height: CELL, background: '#18181b' }} />
               ))}
             </div>
           ))}
@@ -53,13 +170,11 @@ function CommitHeatmap({ grid }) {
   }
 
   // Pad grid so it starts on a Monday
-  // grid[0].date is the oldest date
-  const firstDate = new Date(grid[0].date + 'T00:00:00');
-  // getDay(): 0=Sun,1=Mon,...,6=Sat → convert to Mon=0 … Sun=6
-  const firstDow = (firstDate.getDay() + 6) % 7; // 0=Mon
+  const firstDate = new Date(fullGrid[0].date + 'T00:00:00');
+  const firstDow = (firstDate.getDay() + 6) % 7; // 0=Mon ... 6=Sun
   const padded = [
-    ...Array.from({ length: firstDow }, (_, i) => ({ date: '', count: -1 })),
-    ...grid,
+    ...Array.from({ length: firstDow }, () => ({ date: '', count: -1 })),
+    ...fullGrid,
   ];
 
   // Split into weeks
@@ -68,101 +183,281 @@ function CommitHeatmap({ grid }) {
     weeks.push(padded.slice(i, i + 7));
   }
 
-  const maxCount = Math.max(...grid.map((d) => d.count), 1);
-  const totalCommits = grid.reduce((s, d) => s + d.count, 0);
+  const totalCommits = fullGrid.reduce((s, d) => s + (d.count > 0 ? d.count : 0), 0);
 
-  // Build month label positions
+  // Build month labels with collision prevention
   const monthLabels = [];
   let lastMonth = -1;
+  let lastLabelWeek = -4;
+
   weeks.forEach((week, wi) => {
     const realDay = week.find((d) => d.date);
     if (!realDay) return;
     const m = new Date(realDay.date + 'T00:00:00').getMonth();
-    if (m !== lastMonth) {
+    if (m !== lastMonth && wi - lastLabelWeek >= 3) {
       monthLabels.push({ wi, label: MONTH_NAMES[m] });
       lastMonth = m;
+      lastLabelWeek = wi;
     }
   });
 
-  const gridWidth  = weeks.length * (CELL + GAP);
-  const gridHeight = 7 * (CELL + GAP);
+  const formatDate = (dateStr) => {
+    if (!dateStr) return '';
+    try {
+      const d = new Date(dateStr + 'T00:00:00');
+      return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    } catch {
+      return dateStr;
+    }
+  };
+
+  const gridWidth = weeks.length * (CELL + GAP);
+  const maxWeeklySum = Math.max(...stats.weeklyTrend.map((w) => w.sum), 1);
 
   return (
-    <div style={{ userSelect: 'none' }}>
-      {/* Header */}
-      <p className="text-xs font-semibold text-white mb-3">
-        {totalCommits.toLocaleString()} commits in the last 16 weeks
-      </p>
-
-      <div style={{ overflowX: 'auto' }}>
-        {/* Month labels row */}
-        <div style={{ display: 'flex', marginLeft: 28, marginBottom: 4, width: gridWidth, position: 'relative', height: 14 }}>
-          {monthLabels.map(({ wi, label }) => (
-            <span
-              key={`${wi}-${label}`}
-              style={{
-                position: 'absolute',
-                left: wi * (CELL + GAP),
-                fontSize: 10,
-                color: '#64748b',
-                lineHeight: '14px',
-                whiteSpace: 'nowrap',
-              }}
-            >{label}</span>
-          ))}
+    <div className="relative select-none space-y-4">
+      {/* Top Header: Total Commits + Quick Stats Matrix */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1 border-b border-white/[0.04]">
+        <div>
+          <h3 className="text-sm font-semibold text-white tracking-tight">
+            {totalCommits.toLocaleString()} {totalCommits === 1 ? 'commit' : 'commits'} in the last year
+          </h3>
         </div>
 
-        {/* Grid with day labels */}
-        <div style={{ display: 'flex', gap: 0 }}>
-          {/* Day-of-week labels: Mon / Wed / Fri */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: GAP, marginRight: 4, paddingTop: 0 }}>
-            {DAY_LABELS.map((label, i) => (
-              <div key={label} style={{ height: CELL, display: 'flex', alignItems: 'center' }}>
-                <span style={{ fontSize: 9, color: i % 2 === 0 ? '#64748b' : 'transparent', lineHeight: `${CELL}px`, width: 24, textAlign: 'right', paddingRight: 2 }}>
-                  {i % 2 === 0 ? label : ''}
-                </span>
-              </div>
-            ))}
+        {/* Quick Streak & Velocity Pills */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.03] border border-[#27272B] text-xs">
+            <Flame size={12} className="text-[#FFAB40]" />
+            <span className="text-[#94a3b8]">Streak:</span>
+            <span className="font-semibold text-white">{stats.currentStreak}d</span>
           </div>
 
-          {/* Week columns */}
-          <div style={{ display: 'flex', gap: GAP }}>
-            {weeks.map((week, wi) => (
-              <div key={wi} style={{ display: 'flex', flexDirection: 'column', gap: GAP }}>
-                {Array.from({ length: 7 }).map((_, di) => {
-                  const day = week[di];
-                  const isEmpty = !day || day.count === -1;
-                  return (
-                    <div
-                      key={di}
-                      style={{
-                        width: CELL,
-                        height: CELL,
-                        borderRadius: 2,
-                        background: isEmpty ? 'transparent' : getColor(day.count, maxCount),
-                        transition: 'background 0.15s, transform 0.1s',
-                        cursor: isEmpty ? 'default' : 'pointer',
-                      }}
-                      title={isEmpty ? '' : `${day.date}: ${day.count} commit${day.count !== 1 ? 's' : ''}`}
-                      onMouseEnter={(e) => { if (!isEmpty) e.currentTarget.style.transform = 'scale(1.3)'; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
-                    />
-                  );
-                })}
-              </div>
-            ))}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.03] border border-[#27272B] text-xs">
+            <Zap size={12} style={{ color: accent }} />
+            <span className="text-[#94a3b8]">Best:</span>
+            <span className="font-semibold text-white">{stats.longestStreak}d</span>
           </div>
-        </div>
 
-        {/* Legend */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 8, marginLeft: 28 }}>
-          <span style={{ fontSize: 10, color: '#475569' }}>Less</span>
-          {['#1e1e22', '#4a4a52', '#787882', '#b0b0bc', '#e8e8f0'].map((c, i) => (
-            <div key={i} style={{ width: CELL, height: CELL, borderRadius: 2, background: c }} />
-          ))}
-          <span style={{ fontSize: 10, color: '#475569' }}>More</span>
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.03] border border-[#27272B] text-xs">
+            <BarChart2 size={12} style={{ color: 'var(--color-cyan)' }} />
+            <span className="text-[#94a3b8]">Avg:</span>
+            <span className="font-semibold text-white">{stats.weeklyAvg}/w</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.03] border border-[#27272B] text-xs">
+            <Clock size={12} style={{ color: 'var(--color-accent-purple)' }} />
+            <span className="text-[#94a3b8]">Peak:</span>
+            <span className="font-semibold text-white">{stats.busiestDay}</span>
+          </div>
         </div>
       </div>
+
+      {/* Main 52-Week Heatmap Container */}
+      <div className="overflow-x-auto pb-1 custom-scrollbar">
+        <div style={{ minWidth: gridWidth + 36 }}>
+          {/* Month labels row */}
+          <div style={{ display: 'flex', marginLeft: 28, marginBottom: 6, position: 'relative', height: 14 }}>
+            {monthLabels.map(({ wi, label }) => (
+              <span
+                key={`${wi}-${label}`}
+                style={{
+                  position: 'absolute',
+                  left: wi * (CELL + GAP),
+                  fontSize: 10,
+                  fontWeight: 500,
+                  color: '#64748b',
+                  lineHeight: '14px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {label}
+              </span>
+            ))}
+          </div>
+
+          {/* Grid with day-of-week labels */}
+          <div className="flex items-start">
+            {/* Day-of-week labels: Mon, Wed, Fri */}
+            <div className="flex flex-col pr-2" style={{ gap: GAP }}>
+              {DAY_LABELS.map((label, i) => (
+                <div key={label} style={{ height: CELL, display: 'flex', alignItems: 'center' }}>
+                  <span style={{
+                    fontSize: 9,
+                    fontWeight: 500,
+                    color: i === 0 || i === 2 || i === 4 ? '#64748b' : 'transparent',
+                    lineHeight: `${CELL}px`,
+                    width: 20,
+                    textAlign: 'right',
+                  }}>
+                    {i === 0 ? 'Mon' : i === 2 ? 'Wed' : i === 4 ? 'Fri' : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Week columns */}
+            <div className="flex" style={{ gap: GAP }}>
+              {weeks.map((week, wi) => (
+                <div key={wi} className="flex flex-col" style={{ gap: GAP }}>
+                  {Array.from({ length: 7 }).map((_, di) => {
+                    const day = week[di];
+                    const isEmpty = !day || day.count === -1;
+                    const count = day?.count || 0;
+                    const style = isEmpty ? { background: 'transparent' } : getColorStyle(count);
+
+                    return (
+                      <div
+                        key={di}
+                        style={{
+                          width: CELL,
+                          height: CELL,
+                          borderRadius: 2,
+                          ...style,
+                          transition: 'transform 0.12s ease, filter 0.12s ease',
+                          cursor: isEmpty ? 'default' : 'pointer',
+                        }}
+                        onMouseEnter={(e) => {
+                          if (!isEmpty) {
+                            e.currentTarget.style.transform = 'scale(1.35)';
+                            e.currentTarget.style.zIndex = '10';
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setHoveredCell({
+                              date: day.date,
+                              count: day.count,
+                              x: rect.left + rect.width / 2,
+                              y: rect.top - 8,
+                            });
+                          }
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.transform = 'scale(1)';
+                          e.currentTarget.style.zIndex = '1';
+                          setHoveredCell(null);
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Footer & Legend */}
+          <div className="flex items-center justify-between mt-3 pl-7 pr-1">
+            <span className="text-[11px] text-[#64748b] hover:text-[#94a3b8] transition-colors">
+              Learn how we count contributions
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] text-[#64748b]">Less</span>
+              {[0, 2, 5, 8, 12].map((lvl, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    width: CELL,
+                    height: CELL,
+                    borderRadius: 2,
+                    ...getColorStyle(lvl),
+                  }}
+                />
+              ))}
+              <span className="text-[10px] text-[#64748b]">More</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Integrated Weekly Velocity Breakdown Bar Chart */}
+      <div className="pt-3 border-t border-white/[0.04]">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] font-semibold text-white flex items-center gap-1.5">
+            <TrendingUp size={13} style={{ color: accent }} /> Weekly Commit Velocity
+          </span>
+          <span className="text-[10px] text-[#64748b]">Past 12 Weeks</span>
+        </div>
+
+        <div className="p-3 rounded-xl bg-white/[0.02] border border-[#27272B]">
+          <div className="h-14 flex items-end justify-between gap-2 px-1 pt-1">
+            {stats.weeklyTrend.map((w, idx) => {
+              const pct = Math.max(Math.round((w.sum / maxWeeklySum) * 100), 8);
+              const isHovered = hoveredBar?.idx === idx;
+              return (
+                <div
+                  key={idx}
+                  className="flex-1 flex flex-col items-center h-full justify-end group cursor-pointer relative"
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setHoveredBar({
+                      idx,
+                      label: w.label,
+                      sum: w.sum,
+                      x: rect.left + rect.width / 2,
+                      y: rect.top - 6,
+                    });
+                  }}
+                  onMouseLeave={() => setHoveredBar(null)}
+                >
+                  <div
+                    className="w-full rounded-t-[3px] transition-all duration-200"
+                    style={{
+                      height: `${pct}%`,
+                      background: isHovered
+                        ? accent
+                        : `color-mix(in srgb, ${accent} ${w.sum > 0 ? '55%' : '18%'}, #161619)`,
+                      border: isHovered ? `1px solid ${accent}` : '1px solid rgba(255,255,255,0.06)',
+                      boxShadow: isHovered ? `0 0 10px color-mix(in srgb, ${accent} 50%, transparent)` : 'none',
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-between items-center mt-2 px-1 text-[9px] text-[#64748b] font-medium">
+            <span>{stats.weeklyTrend[0]?.label || ''}</span>
+            <span>{stats.weeklyTrend[Math.floor(stats.weeklyTrend.length / 2)]?.label || ''}</span>
+            <span>{stats.weeklyTrend[stats.weeklyTrend.length - 1]?.label || ''}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Floating Hover Tooltip for Heatmap */}
+      {hoveredCell && (
+        <div
+          className="fixed z-50 pointer-events-none px-2.5 py-1.5 rounded-md text-xs font-medium text-white shadow-xl -translate-x-1/2 -translate-y-full"
+          style={{
+            left: hoveredCell.x,
+            top: hoveredCell.y,
+            background: '#161619',
+            border: '1px solid #27272B',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span className="font-semibold" style={{ color: accent }}>
+            {hoveredCell.count === 0 ? 'No' : hoveredCell.count} {hoveredCell.count === 1 ? 'contribution' : 'contributions'}
+          </span>
+          <span className="text-[#94a3b8] ml-1.5">on {formatDate(hoveredCell.date)}</span>
+        </div>
+      )}
+
+      {/* Floating Hover Tooltip for Weekly Velocity Bar */}
+      {hoveredBar && (
+        <div
+          className="fixed z-50 pointer-events-none px-2.5 py-1.5 rounded-md text-xs font-medium text-white shadow-xl -translate-x-1/2 -translate-y-full"
+          style={{
+            left: hoveredBar.x,
+            top: hoveredBar.y,
+            background: '#161619',
+            border: '1px solid #27272B',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <span className="font-semibold" style={{ color: accent }}>
+            {hoveredBar.sum} {hoveredBar.sum === 1 ? 'commit' : 'commits'}
+          </span>
+          <span className="text-[#94a3b8] ml-1.5">week of {hoveredBar.label}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -471,32 +766,41 @@ export default function Dashboard() {
               {/* Left 2 cols */}
               <div className="col-span-1 lg:col-span-2 space-y-4">
                 {/* AI Summary Banner */}
-                <div className="card relative overflow-hidden"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
+                <div className="card relative overflow-hidden p-4 sm:p-5 rounded-2xl"
+                  style={{
+                    background: 'linear-gradient(135deg, rgba(206,147,216,0.03) 0%, #161619 100%)',
+                    boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 25%, transparent)'
+                  }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-md flex items-center justify-center"
-                        style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)' }}>
-                        <Sparkles size={13} style={{ color: 'var(--color-accent-purple)' }} />
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg flex items-center justify-center"
+                        style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
+                        <Sparkles size={14} style={{ color: 'var(--color-accent-purple)' }} />
                       </div>
-                      <h3 className="text-xs font-semibold text-white">Daily AI Insight</h3>
+                      <h3 className="text-sm font-semibold text-white tracking-tight">Daily AI Insight</h3>
                     </div>
-                    <span className="text-[10px] text-[#64748b]">Summary</span>
+                    <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full"
+                      style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 10%, transparent)', color: 'var(--color-accent-purple)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
+                      Summary
+                    </span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#cbd5e1] italic">
-                    {aiSummary ? `"${aiSummary}"` : 'No insights generated yet. Go to the AI Summary page to generate.'}
+                  <p className="text-[13.5px] leading-relaxed text-[#f1f5f9] font-normal">
+                    {aiSummary ? aiSummary : 'No insights generated yet. Head over to the AI Summary page to generate your daily breakdown.'}
                   </p>
                 </div>
 
-                {/* Commit Heatmap — real data, GitHub-style B&W */}
-                <div className="card relative overflow-hidden"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(255,255,255,0.04)' }}>
+                {/* Commit Heatmap — real data, GitHub-style Emerald Theme */}
+                <div className="card relative overflow-hidden p-4 sm:p-5 rounded-2xl"
+                  style={{
+                    background: '#161619',
+                    boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(255,255,255,0.04)'
+                  }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent)' }} />
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-medium uppercase tracking-widest" style={{ color: '#475569' }}>Contribution Activity</span>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-widest text-[#64748b]">Contribution Activity</span>
                     {updating && <RefreshCw size={11} className="text-[#94a3b8] animate-spin" />}
                   </div>
                   <CommitHeatmap grid={heatmapGrid} />

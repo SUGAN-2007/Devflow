@@ -6,7 +6,6 @@ import {
   Heart,
   Sparkles,
   Settings,
-  Zap,
   LogOut,
   ChevronRight,
   Calendar,
@@ -46,11 +45,12 @@ export default function Sidebar({ isOpen, onClose }) {
         {/* Logo */}
         <div className="px-5 pt-6 pb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center"
-              style={{ background: 'var(--background-image-cyan-gradient)', boxShadow: '0 0 14px var(--shadow-glow-color, rgba(79,195,247,0.4))' }}
-            >
-              <Zap size={16} className="text-black" />
+            <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center p-0.5 bg-white/[0.04] shadow-[0_0_14px_rgba(255,255,255,0.1)]">
+              <img
+                src="/github.png"
+                alt="GitLytics Logo"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <span className="font-bold text-white tracking-tight">GitLytics</span>
