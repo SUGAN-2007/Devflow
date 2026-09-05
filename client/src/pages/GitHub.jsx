@@ -1,21 +1,76 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2, ShieldCheck, Mail, CheckCircle2 } from 'lucide-react';
 import axios from 'axios';
 import TopBar from '../components/TopBar';
 import { API_BASE_URL } from '../config';
+import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 
 export default function GitHubAnalytics() {
-  const [profile, setProfile] = useState(null);
-  const [repos, setRepos] = useState([]);
+  const userId = useUserId();
+  const cacheKey = getCacheKey(userId, 'github');
+  const providerToken = localStorage.getItem('provider_token') || '';
+
   const [selectedRepo, setSelectedRepo] = useState(null);
   const [commits, setCommits] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [commitsLoading, setCommitsLoading] = useState(false);
-  const [error, setError] = useState(null);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailToast, setEmailToast] = useState(null);
 
-  const providerToken = localStorage.getItem('provider_token') || '';
+  const fetchGitHubAll = useCallback(async () => {
+    const token = localStorage.getItem('provider_token') || '';
+    if (!token) throw new Error('GitHub provider token is missing');
+
+    const [profileRes, reposRes] = await Promise.all([
+      axios.get(`${API_BASE_URL}/api/github/profile`, {
+        headers: { 'x-provider-token': token }
+      }),
+      axios.get(`${API_BASE_URL}/api/github/repos`, {
+        headers: { 'x-provider-token': token }
+      })
+    ]);
+
+    return {
+      profile: profileRes.data,
+      repos: reposRes.data || []
+    };
+  }, []);
+
+  const { data: githubData, loading, updating, syncError, error: swrError, refresh } = useSWR(
+    cacheKey,
+    fetchGitHubAll,
+    { ttl: 15 * 60 * 1000 } // 15 minutes
+  );
+
+  const profile = githubData?.profile || null;
+  const repos = githubData?.repos || [];
+  const error = !providerToken ? 'GitHub provider token is missing. Please log in with GitHub to retrieve real-time statistics.' : (swrError ? (swrError.response?.data?.error || swrError.message) : null);
+
+  useEffect(() => {
+    if (repos.length > 0 && !selectedRepo) {
+      setSelectedRepo(repos[0]);
+    }
+  }, [repos, selectedRepo]);
+
+  useEffect(() => {
+    const fetchCommits = async () => {
+      if (!selectedRepo || !providerToken) return;
+      try {
+        setCommitsLoading(true);
+        const res = await axios.get(`${API_BASE_URL}/api/github/commits?repo=${selectedRepo.full_name}`, {
+          headers: { 'x-provider-token': providerToken }
+        });
+        setCommits(res.data);
+      } catch (err) {
+        console.error('Error fetching commits:', err);
+      } finally {
+        setCommitsLoading(false);
+      }
+    };
+
+    fetchCommits();
+  }, [selectedRepo, providerToken]);
 
   const handleSendEmailReport = async () => {
     setSendingEmail(true);
@@ -42,67 +97,9 @@ export default function GitHubAnalytics() {
     }
   };
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-
-      // Fetch profile & repos in parallel
-      const [profileRes, reposRes] = await Promise.all([
-        axios.get(`${API_BASE_URL}/api/github/profile`, {
-          headers: { 'x-provider-token': providerToken }
-        }),
-        axios.get(`${API_BASE_URL}/api/github/repos`, {
-          headers: { 'x-provider-token': providerToken }
-        })
-      ]);
-
-      setProfile(profileRes.data);
-      setRepos(reposRes.data);
-
-      if (reposRes.data.length > 0) {
-        setSelectedRepo(reposRes.data[0]);
-      } else {
-        setLoading(false);
-      }
-    } catch (err) {
-      console.error('Error fetching GitHub analytics:', err);
-      setError(err.response?.data?.error || 'Failed to load GitHub data. Ensure you are signed in and have authorized repository access.');
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (providerToken) {
-      fetchData();
-    } else {
-      setError('GitHub provider token is missing. Please log in with GitHub to retrieve real-time statistics.');
-      setLoading(false);
-    }
-  }, [providerToken]);
-
-  useEffect(() => {
-    const fetchCommits = async () => {
-      if (!selectedRepo) return;
-      try {
-        setCommitsLoading(true);
-        const res = await axios.get(`${API_BASE_URL}/api/github/commits?repo=${selectedRepo.full_name}`, {
-          headers: { 'x-provider-token': providerToken }
-        });
-        setCommits(res.data);
-      } catch (err) {
-        console.error('Error fetching commits:', err);
-      } finally {
-        setCommitsLoading(false);
-        setLoading(false);
-      }
-    };
-
-    fetchCommits();
-  }, [selectedRepo, providerToken]);
-
   return (
     <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
+      <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar
         title="GitHub Analytics"
         subtitle="Real-time contribution timelines, repository statuses, and analytics"
@@ -118,11 +115,11 @@ export default function GitHubAnalytics() {
               <span>{sendingEmail ? 'Sending...' : 'Email Report'}</span>
             </button>
             <button
-              onClick={fetchData}
-              disabled={loading}
+              onClick={() => refresh()}
+              disabled={updating}
               className="btn-primary flex items-center gap-2 transition-all duration-300 disabled:opacity-50 text-xs py-2 px-3"
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              <RefreshCw size={14} className={updating ? 'animate-spin' : ''} />
               Sync Dashboard
             </button>
           </div>
@@ -138,31 +135,27 @@ export default function GitHubAnalytics() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
-        {/* Error State */}
-        {error && (
-          <div className="card border border-[#EF9A9A]/20 bg-[#EF9A9A]/5 p-6 rounded-2xl flex flex-col items-center justify-center text-center max-w-2xl mx-auto">
-            <ShieldCheck size={40} className="text-[#EF9A9A] mb-3" />
-            <h3 className="text-base font-semibold text-white mb-2">Authentication Scopes Required</h3>
-            <p className="text-sm text-[#94a3b8] mb-4">{error}</p>
-            <button
-              onClick={() => window.location.href = '/login'}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-[#0D0D0F] bg-white hover:bg-slate-200 transition-colors"
-            >
-              Re-authorize GitHub
-            </button>
-          </div>
-        )}
+      {loading && !githubData && !error ? (
+        <LoadingSkeleton />
+      ) : (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
+          {/* Error State */}
+          {error && (
+            <div className="card border border-[#EF9A9A]/20 bg-[#EF9A9A]/5 p-6 rounded-2xl flex flex-col items-center justify-center text-center max-w-2xl mx-auto">
+              <ShieldCheck size={40} className="text-[#EF9A9A] mb-3" />
+              <h3 className="text-base font-semibold text-white mb-2">Authentication Scopes Required</h3>
+              <p className="text-sm text-[#94a3b8] mb-4">{error}</p>
+              <button
+                onClick={() => window.location.href = '/login'}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[#0D0D0F] bg-white hover:bg-slate-200 transition-colors"
+              >
+                Re-authorize GitHub
+              </button>
+            </div>
+          )}
 
-        {loading && !error && (
-          <div className="flex flex-col items-center justify-center h-[350px] gap-3">
-            <RefreshCw size={24} className="text-[#4FC3F7] animate-spin" />
-            <p className="text-xs text-[#64748b]">Fetching your real-time repository stats...</p>
-          </div>
-        )}
-
-        {!loading && !error && (
-          <>
+          {!error && (
+            <>
             {/* Upper Stats grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {[
@@ -329,6 +322,7 @@ export default function GitHubAnalytics() {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

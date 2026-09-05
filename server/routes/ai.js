@@ -567,4 +567,84 @@ router.post('/verify-key', async (req, res) => {
   }
 });
 
+// GET /api/ai/report?type=daily
+// Fetch saved report from database — NO LLM call on view
+router.get('/report', authMiddleware, async (req, res) => {
+  const { type = 'daily' } = req.query;
+  const today = new Date().toISOString().split('T')[0];
+
+  try {
+    const { data, error } = await supabase
+      .from('ai_reports')
+      .select('id, user_id, type, report_date, content, metadata, created_at')
+      .eq('user_id', req.user.id)
+      .eq('type', type)
+      .eq('report_date', today)
+      .maybeSingle();
+
+    if (error && error.code !== 'PGRST116') {
+      console.error('Error fetching saved report:', error.message);
+    }
+
+    res.json({ report: data || null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/ai/report/generate
+// ONLY called on explicit user button click — generates report and persists to ai_reports
+router.post('/report/generate', authMiddleware, async (req, res) => {
+  const { type = 'daily' } = req.body;
+  const userId = req.user.id;
+  const today = new Date().toISOString().split('T')[0];
+
+  try {
+    const [tasksRes, habitsRes] = await Promise.all([
+      supabase.from('tasks').select('status').eq('user_id', userId),
+      supabase.from('habits').select('id').eq('user_id', userId),
+    ]);
+
+    const done = (tasksRes.data || []).filter(t => t.status === 'done').length;
+    const todo = (tasksRes.data || []).filter(t => t.status === 'todo' || t.status === 'in_progress').length;
+    const habits = (habitsRes.data || []).length;
+
+    const prompt = type === 'daily'
+      ? `GitLytics AI: Write a concise daily developer productivity report.
+Tasks completed: ${done}, pending: ${todo}, habits tracked: ${habits}.
+Format: 1 motivational sentence + 3 bullet points (productivity, habits, recommendations).
+Max 120 words. Be specific and direct.`
+      : `GitLytics AI: Write a weekly developer productivity summary.
+Tasks completed: ${done}, pending: ${todo}, habits tracked: ${habits}.
+Format: 4 bullet points — velocity, habits, top achievement, next week focus. Max 200 words.`;
+
+    const apiKey = await getApiKeyForUser(req);
+    const content = await callOpenRouter([
+      { role: 'system', content: 'You are GitLytics AI, an encouraging and insightful developer productivity assistant.' },
+      { role: 'user', content: prompt }
+    ], 500, 0.2, apiKey);
+
+    const { data: saved, error: saveErr } = await supabase
+      .from('ai_reports')
+      .upsert({
+        user_id: userId,
+        type,
+        report_date: today,
+        content: content || 'Report unavailable.',
+        metadata: { tasks_done: done, tasks_todo: todo, habits_count: habits }
+      }, { onConflict: 'user_id,type,report_date' })
+      .select('id, user_id, type, report_date, content, metadata, created_at')
+      .single();
+
+    if (saveErr) {
+      console.error('Save report error:', saveErr.message);
+      return res.status(500).json({ error: 'Failed to save report: ' + saveErr.message });
+    }
+
+    res.json({ report: saved });
+  } catch (err) {
+    return handleAiError(res, err, 'Report generate error:');
+  }
+});
+
 export default router;

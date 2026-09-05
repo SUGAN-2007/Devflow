@@ -2,13 +2,75 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GitLytics</title>
-    <link rel="stylesheet" href="./src/index.css">
+
+    <title>GitLytics — Developer Productivity Dashboard</title>
+    <meta
+      name="description"
+      content="GitLytics is a developer productivity dashboard. Track GitHub activity, manage tasks and notes, build habits, and get AI-powered daily insights — all in one place."
+    />
+    <meta
+      name="keywords"
+      content="developer dashboard, github analytics, productivity tracker, habit tracker, AI summary, commit tracker, kanban board"
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://gitlytics.app/" />
+    <link rel="icon" type="png" href="/github.png" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://gitlytics.app/" />
+    <meta property="og:title" content="GitLytics — Developer Productivity Dashboard" />
+    <meta
+      property="og:description"
+      content="Track your GitHub commits, manage tasks, build habits, and get AI insights. One dashboard for your entire dev life."
+    />
+    <meta property="og:image" content="https://gitlytics.app/og-image.png" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://gitlytics.app/" />
+    <meta name="twitter:title" content="GitLytics — Developer Productivity Dashboard" />
+    <meta
+      name="twitter:description"
+      content="GitHub analytics, AI summaries, habits & tasks in one dark dashboard."
+    />
+    <meta name="twitter:image" content="https://gitlytics.app/og-image.png" />
+
+    <!-- DNS Prefetch and Preconnect -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://api.github.com" />
+    <link rel="preconnect" href="https://avatars.githubusercontent.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "GitLytics",
+      "url": "https://gitlytics.app",
+      "description": "Developer productivity dashboard with GitHub analytics, AI summaries, task management, and habit tracking.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Web",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "featureList": [
+        "GitHub Activity Tracking",
+        "AI Productivity Summaries",
+        "Kanban Task Management",
+        "Developer Habit Tracker",
+        "Notes & Knowledge Base",
+        "Semantic Code Search"
+      ]
+    }
+    </script>
   </body>
 </html>

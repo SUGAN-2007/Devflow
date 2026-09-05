@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Plus, GripVertical, X, Check, Sparkles, RefreshCw, Trash2, Mic, Pause, LayoutList, Columns3, CheckCircle2, Circle } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { store } from '../store';
+import { useSWR, useUserId, getCacheKey, invalidateCache } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
 
 const priorityConfig = {
   high: { color: 'var(--color-accent-pink)', bg: 'color-mix(in srgb, var(--color-accent-pink) 10%, transparent)', label: 'High' },
@@ -291,10 +293,29 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
       </div>
     </div>
   );
-}
+}export default function Tasks() {
+  const userId = useUserId();
+  const cacheKey = getCacheKey(userId, 'tasks');
 
-export default function Tasks() {
-  const [columns, setColumns] = useState(() => buildColumns(store.getTasks()));
+  const fetchTasksList = useCallback(async () => {
+    const data = await store.apiGet('/api/tasks', () => store.getTasks());
+    return Array.isArray(data) && data.length > 0 ? data : store.getTasks();
+  }, []);
+
+  const { data: rawTasks, loading, updating, syncError, mutate } = useSWR(
+    cacheKey,
+    fetchTasksList,
+    { ttl: 5 * 60 * 1000 } // 5 minutes
+  );
+
+  const [columns, setColumns] = useState(() => buildColumns(rawTasks || store.getTasks()));
+
+  useEffect(() => {
+    if (rawTasks) {
+      setColumns(buildColumns(rawTasks));
+    }
+  }, [rawTasks]);
+
   const [addingTo, setAddingTo] = useState(null);
   const [filter, setFilter] = useState('All');
   const [showFilter, setShowFilter] = useState(false);
@@ -365,36 +386,18 @@ export default function Tasks() {
     recognition.start();
   };
 
-  // Fetch initial tasks from remote DB or fallback to store
-  useEffect(() => {
-    const local = store.getTasks();
-    if (local && local.length > 0) {
-      setColumns(buildColumns(local));
-    }
-    store.apiGet('/api/tasks', () => store.getTasks())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setColumns(buildColumns(data));
-          store.setTasks(data);
-        } else if (local && local.length > 0) {
-          store.apiPost('/api/tasks/sync', { tasks: local }).catch(() => {});
-        }
-      })
-      .catch((err) => {
-        console.warn('Failed to load tasks from DB:', err.message);
-      });
-  }, []);
-
   // Listen for storage events across tabs
   useEffect(() => {
     const onStorage = (e) => {
       if (!e || e.key === 'devflow_tasks') {
-        setColumns(buildColumns(store.getTasks()));
+        const current = store.getTasks();
+        mutate(current);
+        setColumns(buildColumns(current));
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [mutate]);
 
   const totalTasks = columns.reduce((s, c) => s + c.tasks.length, 0);
   const doneTasks = columns.find((c) => c.id === 'done')?.tasks.length ?? 0;
@@ -416,6 +419,8 @@ export default function Tasks() {
 
     const nextTasks = [...currentTasks, taskWithTime];
     store.setTasks(nextTasks);
+    mutate(nextTasks);
+    invalidateCache('tasks', userId);
     setColumns(buildColumns(nextTasks));
     setAddingTo(null);
 
@@ -436,6 +441,8 @@ export default function Tasks() {
       return t;
     });
     store.setTasks(currentTasks);
+    mutate(currentTasks);
+    invalidateCache('tasks', userId);
     setColumns(buildColumns(currentTasks));
     
     if (moved) {
@@ -449,7 +456,10 @@ export default function Tasks() {
   const deleteTask = async (taskId, colId) => {
     const currentTasks = store.getTasks().filter((t) => t.id !== taskId);
     store.setTasks(currentTasks);
+    mutate(currentTasks);
+    invalidateCache('tasks', userId);
     setColumns(buildColumns(currentTasks));
+
     try {
       await store.apiDelete(`/api/tasks/${taskId}`);
     } catch (err) {
@@ -526,6 +536,8 @@ export default function Tasks() {
       });
       const flat = flattenColumns(next);
       store.setTasks(flat);
+      mutate(flat);
+      invalidateCache('tasks', userId);
       store.apiPost('/api/tasks/sync', { tasks: flat })
         .catch((err) => console.warn('Failed to sync AI tasks to DB:', err.message));
       return next;
@@ -541,6 +553,7 @@ export default function Tasks() {
 
   return (
     <div className="flex flex-col h-full">
+      <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar title="Tasks" subtitle={`${doneTasks} of ${totalTasks} tasks completed`}
         actions={<>
           {/* View mode toggle */}

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { supabase } from '../supabase';
+import { clearAllUserCache } from '../hooks/useSWR';
 
 const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, color: 'var(--color-accent-cyan)' },
@@ -115,7 +116,10 @@ export default function Sidebar({ isOpen, onClose }) {
         {/* Bottom divider + logout */}
         <div className="mt-auto px-3 pb-5" style={{ borderTop: '1px solid #27272B', paddingTop: 16 }}>
           <button
-            onClick={() => supabase.auth.signOut()}
+            onClick={() => {
+              clearAllUserCache();
+              supabase.auth.signOut();
+            }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 group"
             style={{ color: '#64748b', border: '1px solid transparent' }}
             onMouseEnter={e => { e.currentTarget.style.color = '#EF9A9A'; e.currentTarget.style.borderColor = 'rgba(239,154,154,0.2)'; e.currentTarget.style.background = 'rgba(239,154,154,0.06)'; }}

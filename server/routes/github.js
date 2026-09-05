@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { syncCommits } from '../services/ragIngestionService.js';
+import { getCache, setCache } from '../services/cacheService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,9 +39,14 @@ async function githubFetch(url, token) {
 // 1. Get authenticated user profile details
 router.get('/profile', async (req, res) => {
   const token = req.providerToken;
+  const userId = req.user?.id || 'anon';
+  const cacheKey = `github_profile_${userId}`;
+  const cached = getCache(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     const profile = await githubFetch('https://api.github.com/user', token);
-    res.json({
+    const formatted = {
       username: profile.login,
       name: profile.name,
       avatar: profile.avatar_url,
@@ -49,7 +55,9 @@ router.get('/profile', async (req, res) => {
       followers: profile.followers,
       public_repos: profile.public_repos,
       profile_url: profile.html_url
-    });
+    };
+    setCache(cacheKey, formatted, 600);
+    res.json(formatted);
   } catch (err) {
     console.error('Error fetching GitHub profile:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -59,6 +67,11 @@ router.get('/profile', async (req, res) => {
 // 2. Get list of user repositories
 router.get('/repos', async (req, res) => {
   const token = req.providerToken;
+  const userId = req.user?.id || 'anon';
+  const cacheKey = `github_repos_${userId}`;
+  const cached = getCache(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     const repos = await githubFetch('https://api.github.com/user/repos?sort=updated&per_page=50', token);
     const formatted = repos.map(repo => ({
@@ -72,6 +85,7 @@ router.get('/repos', async (req, res) => {
       url: repo.html_url,
       updated_at: repo.updated_at
     }));
+    setCache(cacheKey, formatted, 600);
     res.json(formatted);
   } catch (err) {
     console.error('Error fetching GitHub repos:', err);
@@ -88,6 +102,10 @@ router.get('/commits', async (req, res) => {
     return res.status(400).json({ error: 'Query parameter "repo" is required.' });
   }
 
+  const cacheKey = `github_commits_${repoFullName}`;
+  const cached = getCache(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     const commits = await githubFetch(`https://api.github.com/repos/${repoFullName}/commits?per_page=30`, token);
     const formatted = commits.map(c => ({
@@ -100,7 +118,8 @@ router.get('/commits', async (req, res) => {
       url:     c.html_url
     }));
     // Silently index commits into RAG — non-blocking, reuses already-fetched data
-    syncCommits(req.user.id, formatted, repoFullName).catch(e => console.warn('[RAG] Commit index failed:', e.message));
+    syncCommits(req.user?.id || 'anon', formatted, repoFullName).catch(e => console.warn('[RAG] Commit index failed:', e.message));
+    setCache(cacheKey, formatted, 300);
     res.json(formatted);
   } catch (err) {
     console.error(`Error fetching commits for ${repoFullName}:`, err);
@@ -111,6 +130,11 @@ router.get('/commits', async (req, res) => {
 // 4. Get comprehensive dashboard stats & activity feed
 router.get('/dashboard', async (req, res) => {
   const token = req.providerToken;
+  const userId = req.user?.id || 'anon';
+  const cacheKey = `github_dashboard_${userId}`;
+  const cached = getCache(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     // A. Fetch profile to get username
     const profile = await githubFetch('https://api.github.com/user', token);
@@ -279,7 +303,7 @@ router.get('/dashboard', async (req, res) => {
       .slice(0, 10)
       .map(({ type, text, repo, time }) => ({ type, text, repo, time }));
 
-    res.json({
+    const result = {
       profile: {
         name: profile.name || profile.login,
         username: profile.login,
@@ -293,7 +317,10 @@ router.get('/dashboard', async (req, res) => {
         followers: profile.followers || 0
       },
       activity: formattedActivity
-    });
+    };
+
+    setCache(cacheKey, result, 300);
+    res.json(result);
   } catch (err) {
     console.error('Error fetching dashboard stats:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -303,6 +330,11 @@ router.get('/dashboard', async (req, res) => {
 // 5. Get commit heatmap data — daily commit counts for the last 16 weeks
 router.get('/heatmap', async (req, res) => {
   const token = req.providerToken;
+  const userId = req.user?.id || 'anon';
+  const cacheKey = `github_heatmap_${userId}`;
+  const cached = getCache(cacheKey);
+  if (cached) return res.json(cached);
+
   try {
     const profile = await githubFetch('https://api.github.com/user', token);
     const username = profile.login;
@@ -388,7 +420,9 @@ router.get('/heatmap', async (req, res) => {
       grid.push({ date: key, count: commitMap[key] || 0 });
     }
 
-    res.json({ grid, username });
+    const result = { grid, username };
+    setCache(cacheKey, result, 3600);
+    res.json(result);
   } catch (err) {
     console.error('Error fetching heatmap data:', err);
     res.status(500).json({ error: 'Internal server error' });

@@ -1,8 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, Plus, Tag, Clock, Bold, Italic, Code, Hash, Trash2, X } from 'lucide-react';
 import DOMPurify from 'dompurify';
 import TopBar from '../components/TopBar';
 import { store } from '../store';
+import { useSWR, useUserId, getCacheKey, invalidateCache } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
 
 const tagColors = {
   architecture: '#4FC3F7', devops: '#FFAB40', react: '#61DBFB',
@@ -64,7 +66,28 @@ function markdownToHtml(md) {
 }
 
 export default function Notes() {
-  const [notes, setNotes] = useState([]);
+  const userId = useUserId();
+  const cacheKey = getCacheKey(userId, 'notes');
+
+  const fetchNotesList = useCallback(async () => {
+    const data = await store.apiGet('/api/notes', () => store.getNotes());
+    return (data || []).map((n) => ({
+      id: n.id,
+      title: n.title,
+      content: n.content,
+      preview: n.preview || (n.content || '').replace(/^#.*\n?/gm, '').replace(/\*\*/g, '').trim().slice(0, 80),
+      tags: n.tags || ['general'],
+      updatedAt: n.updated_at ? new Date(n.updated_at).toLocaleDateString() : 'recently',
+    }));
+  }, []);
+
+  const { data: notesData, loading, updating, syncError, mutate } = useSWR(
+    cacheKey,
+    fetchNotesList,
+    { ttl: 5 * 60 * 1000 } // 5 minutes
+  );
+
+  const notes = notesData || store.getNotes() || [];
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(false);
@@ -97,21 +120,6 @@ export default function Notes() {
       editorRef.current.innerHTML = editContent;
     }
   }, [editing, selected?.id]);
-
-  useEffect(() => {
-    store.apiGet('/api/notes', () => store.getNotes())
-      .then((data) => {
-        const mapped = data.map((n) => ({
-          id: n.id,
-          title: n.title,
-          content: n.content,
-          preview: n.preview || n.content.replace(/^#.*\n?/gm, '').replace(/\*\*/g, '').trim().slice(0, 80),
-          tags: n.tags || ['general'],
-          updatedAt: n.updated_at ? new Date(n.updated_at).toLocaleDateString() : 'recently',
-        }));
-        setNotes(mapped);
-      });
-  }, []);
 
   useEffect(() => {
     if (notes.length > 0) store.setNotes(notes);
@@ -154,7 +162,11 @@ export default function Notes() {
       updatedAt: now.toLocaleDateString(),
     };
 
-    setNotes((prev) => [n, ...prev]);
+    const nextNotes = [n, ...notes];
+    mutate(nextNotes);
+    store.setNotes(nextNotes);
+    invalidateCache('notes', userId);
+
     setSelected(n);
     setEditTitle(n.title);
     setEditContent(htmlContent);
@@ -179,7 +191,12 @@ export default function Notes() {
       preview: editContent.replace(/<[^>]*>/g, '').trim().slice(0, 80) || 'Empty note',
       updatedAt: new Date().toLocaleDateString(),
     };
-    setNotes((prev) => prev.map((n) => n.id === selected.id ? updated : n));
+
+    const nextNotes = notes.map((n) => (n.id === selected.id ? updated : n));
+    mutate(nextNotes);
+    store.setNotes(nextNotes);
+    invalidateCache('notes', userId);
+
     setSelected(updated);
     setEditing(false);
 
@@ -191,7 +208,11 @@ export default function Notes() {
   };
 
   const deleteNote = async (id) => {
-    setNotes((prev) => prev.filter((n) => n.id !== id));
+    const nextNotes = notes.filter((n) => n.id !== id);
+    mutate(nextNotes);
+    store.setNotes(nextNotes);
+    invalidateCache('notes', userId);
+
     if (selected?.id === id) setSelected(null);
 
     try {
@@ -211,6 +232,7 @@ export default function Notes() {
 
   return (
     <div className="flex flex-col h-full bg-[#000000]">
+      <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar title="Notes" subtitle="Your personal note taker"
         actions={<button className="btn-primary flex items-center gap-2" onClick={showNewNotePanel}><Plus size={14} />New Note</button>}
       />

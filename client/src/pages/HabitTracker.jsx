@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { store } from '../store';
 import { supabase } from '../supabase';
 import TopBar from '../components/TopBar';
+import { useSWR, useUserId, getCacheKey, invalidateCache } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
 import {
   Moon,
   Droplets,
@@ -670,69 +672,61 @@ function CountdownWidget() {
 
 // ── MAIN PAGE ─────────────────────────────────────────────────────────────────
 export default function HabitTracker2() {
-  const [habits, setHabits] = useState([]);
-  const [logs, setLogs] = useState({});
-  const [anchor, setAnchor] = useState(new Date());
-  const [activeSection, setActiveSection] = useState("all");
+  const userId = useUserId();
+  const cacheKey = getCacheKey(userId, 'habits');
 
-  // Load initial habits & logs from Supabase with fallbacks
-  useEffect(() => {
-    const localHabits = localStorage.getItem("gl_habits2");
-    const localLogs = localStorage.getItem("gl_logs2");
-
-    Promise.all([
+  const fetchHabitsAll = useCallback(async () => {
+    const [habitsData, settingsData] = await Promise.all([
       store.apiGet('/api/habits', () => store.getHabits()),
       store.apiGet('/api/settings', () => ({}))
-    ]).then(([habitsData, settingsData]) => {
-      const serverLogs = settingsData?.habit_logs || {};
+    ]);
+
+    const serverLogs = settingsData?.habit_logs || {};
+    const localLogs = localStorage.getItem("gl_logs2");
+    let combinedLogs = serverLogs;
+    if (localLogs) {
+      try {
+        const parsed = JSON.parse(localLogs);
+        combinedLogs = { ...parsed, ...serverLogs };
+      } catch {}
+    }
+
+    let resolvedHabits = [];
+    if (Array.isArray(habitsData) && habitsData.length > 0) {
+      resolvedHabits = habitsData.map((h) => ({
+        id: h.id,
+        name: h.name,
+        color: h.color,
+        emoji: h.emoji || '⭐',
+        target: h.target || '',
+      }));
+    } else {
       const isInitialized = serverLogs._initialized || localStorage.getItem("gl_habits_initialized") === "true";
+      resolvedHabits = isInitialized ? [] : DEFAULT_HABITS;
+    }
 
-      setLogs(serverLogs);
-      if (localLogs) {
-        try {
-          const parsedLocal = JSON.parse(localLogs);
-          setLogs(prev => ({ ...parsedLocal, ...serverLogs }));
-        } catch {}
-      }
-
-      if (habitsData && habitsData.length > 0) {
-        const mapped = habitsData.map((h) => ({
-          id: h.id,
-          name: h.name,
-          color: h.color,
-          emoji: h.emoji || '⭐',
-          target: h.target || '',
-        }));
-        setHabits(mapped);
-        localStorage.setItem("gl_habits2", JSON.stringify(mapped));
-        localStorage.setItem("gl_habits_initialized", "true");
-      } else {
-        if (isInitialized) {
-          setHabits([]);
-          localStorage.setItem("gl_habits2", JSON.stringify([]));
-          localStorage.setItem("gl_habits_initialized", "true");
-        } else {
-          setHabits(DEFAULT_HABITS);
-          localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
-          localStorage.setItem("gl_habits_initialized", "true");
-
-          store.apiPost('/api/habits/sync', { habits: DEFAULT_HABITS })
-            .catch(err => console.warn('Failed to sync initial habits:', err.message));
-
-          const newLogs = { ...serverLogs, _initialized: true };
-          setLogs(newLogs);
-          localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
-          store.apiPost('/api/settings', { habitLogs: newLogs })
-            .catch(err => console.warn('Failed to save settings initialization:', err.message));
-        }
-      }
-    });
+    return {
+      habits: resolvedHabits,
+      logs: combinedLogs,
+    };
   }, []);
+
+  const { data: habitsState, loading, updating, syncError, mutate } = useSWR(
+    cacheKey,
+    fetchHabitsAll,
+    { ttl: 3 * 60 * 1000 } // 3 minutes
+  );
+
+  const habits = habitsState?.habits || [];
+  const logs = habitsState?.logs || {};
+  const [anchor, setAnchor] = useState(new Date());
+  const [activeSection, setActiveSection] = useState("all");
 
   // Sync logs back to DB settings
   const saveLogsToDb = async (newLogs) => {
     try {
       localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'gl_logs2' }));
       await store.apiPost('/api/settings', { habitLogs: newLogs });
     } catch (err) {
       console.warn('Failed to save habit logs to DB settings:', err.message);
@@ -742,13 +736,15 @@ export default function HabitTracker2() {
   const toggleLog = (key, habitId) => {
     if (key !== getTodayKey()) return;
     const updatedLogs = { ...logs, [key]: { ...(logs[key] || {}), [habitId]: !(logs[key]?.[habitId]) } };
-    setLogs(updatedLogs);
+    mutate({ habits, logs: updatedLogs });
+    invalidateCache('habits', userId);
     saveLogsToDb(updatedLogs);
   };
 
   const addHabit = async (h) => {
     const updated = [...habits, h];
-    setHabits(updated);
+    mutate({ habits: updated, logs });
+    invalidateCache('habits', userId);
     try {
       localStorage.setItem("gl_habits2", JSON.stringify(updated));
       await store.apiPost('/api/habits', h);
@@ -759,7 +755,8 @@ export default function HabitTracker2() {
 
   const deleteHabit = async (id) => {
     const updated = habits.filter(h => h.id !== id);
-    setHabits(updated);
+    mutate({ habits: updated, logs });
+    invalidateCache('habits', userId);
     try {
       localStorage.setItem("gl_habits2", JSON.stringify(updated));
       await store.apiDelete(`/api/habits/${id}`);
@@ -770,8 +767,8 @@ export default function HabitTracker2() {
 
   const handleReset = async () => {
     const clearedLogs = { _initialized: true };
-    setLogs(clearedLogs);
-    setHabits([]);
+    mutate({ habits: [], logs: clearedLogs });
+    invalidateCache('habits', userId);
     try {
       localStorage.setItem("gl_logs2", JSON.stringify(clearedLogs));
       localStorage.setItem("gl_habits2", JSON.stringify([]));
@@ -784,7 +781,8 @@ export default function HabitTracker2() {
   };
 
   const handleLoadTemplates = async () => {
-    setHabits(DEFAULT_HABITS);
+    mutate({ habits: DEFAULT_HABITS, logs });
+    invalidateCache('habits', userId);
     try {
       localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
       localStorage.setItem("gl_habits_initialized", "true");
@@ -802,7 +800,8 @@ export default function HabitTracker2() {
       updatedTodayLog[h.id] = true;
     });
     const updatedLogs = { ...logs, [k]: { ...currentTodayLog, ...updatedTodayLog } };
-    setLogs(updatedLogs);
+    mutate({ habits, logs: updatedLogs });
+    invalidateCache('habits', userId);
     saveLogsToDb(updatedLogs);
   };
 
@@ -852,6 +851,7 @@ export default function HabitTracker2() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", background: T.bg, color: T.tx }}>
+      <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar
         title="Habit Tracker 2.0"
         subtitle={`${habits.length} active habits · Track. Measure. Improve.`}

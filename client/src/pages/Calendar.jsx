@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { 
   Calendar as CalendarIcon, 
   ChevronLeft, 
@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { store } from '../store';
+import { useSWR, useUserId, getCacheKey, invalidateCache } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
 
 const priorityConfig = {
   high: { color: 'var(--color-accent-pink)', bg: 'color-mix(in srgb, var(--color-accent-pink) 10%, transparent)' },
@@ -42,10 +44,36 @@ const EVENT_COLORS = [
 ];
 
 export default function Calendar() {
+  const userId = useUserId();
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [events, setEvents] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(false);
+
+  const fetchCalendarData = async () => {
+    const [fetchedEvents, fetchedTasks] = await Promise.all([
+      store.apiGet('/api/calendar', () => []),
+      store.apiGet('/api/tasks', () => [])
+    ]);
+    return {
+      events: fetchedEvents || [],
+      tasks: fetchedTasks || []
+    };
+  };
+
+  const {
+    data: calendarData,
+    loading,
+    updating,
+    error: syncError,
+    mutate,
+    refresh
+  } = useSWR(
+    getCacheKey(userId, 'calendar'),
+    fetchCalendarData,
+    { ttl: 5 * 60 * 1000 }
+  );
+
+  const events = calendarData?.events || [];
+  const tasks = calendarData?.tasks || [];
+
   
   // AI Architect states
   const [aiPrompt, setAiPrompt] = useState('');
@@ -122,24 +150,6 @@ export default function Calendar() {
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
-
-  const fetchCalendarData = async () => {
-    setLoading(true);
-    try {
-      const fetchedEvents = await store.apiGet('/api/calendar', () => []);
-      const fetchedTasks = await store.apiGet('/api/tasks', () => []);
-      setEvents(fetchedEvents);
-      setTasks(fetchedTasks);
-    } catch (err) {
-      console.error('Failed to fetch calendar/task data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchCalendarData();
-  }, []);
 
   const handleVoiceType = (setValue, setListening, isListeningState) => {
     if (isListeningState) {
@@ -306,7 +316,10 @@ export default function Calendar() {
       setAiPrompt('');
       setAiReviewEvents([]);
       setAiReviewTasks([]);
-      await fetchCalendarData();
+      invalidateCache('calendar', userId);
+      invalidateCache('tasks', userId);
+      invalidateCache('dashboard', userId);
+      await refresh();
       showToast(`Successfully scheduled ${addedEventsCount} event(s) and ${addedTasksCount} task(s)!`, 'success');
     } catch (err) {
       console.error('Error confirming AI scheduled items:', err);
@@ -378,7 +391,8 @@ export default function Calendar() {
       setSelectedColor('#4FC3F7');
       setEditingEvent(null);
       setShowAddModal(false);
-      fetchCalendarData();
+      invalidateCache('calendar', userId);
+      refresh();
     } catch (err) {
       console.error('Failed to save event:', err);
     }
@@ -388,7 +402,8 @@ export default function Calendar() {
     e.stopPropagation();
     try {
       await store.apiDelete(`/api/calendar/${id}`);
-      fetchCalendarData();
+      invalidateCache('calendar', userId);
+      refresh();
     } catch (err) {
       console.error('Failed to delete event:', err);
     }
@@ -412,7 +427,7 @@ export default function Calendar() {
     });
   }
 
-  // Active month days
+  // Current month days
   for (let d = 1; d <= daysInMonth; d++) {
     const dateObj = new Date(year, month, d);
     calendarGrid.push({
@@ -422,9 +437,10 @@ export default function Calendar() {
     });
   }
 
-  // Next month padding days to complete grid (multiples of 7)
-  const remaining = 42 - calendarGrid.length;
-  for (let d = 1; d <= remaining; d++) {
+  // Next month padding days to complete 35 or 42 grid cells
+  const totalSlots = calendarGrid.length > 35 ? 42 : 35;
+  const remainingSlots = totalSlots - calendarGrid.length;
+  for (let d = 1; d <= remainingSlots; d++) {
     const dateObj = new Date(month === 11 ? year + 1 : year, month === 11 ? 0 : month + 1, d);
     calendarGrid.push({
       date: dateObj,
@@ -451,7 +467,8 @@ export default function Calendar() {
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-[#000000]">
+    <div className="flex flex-col h-full overflow-hidden bg-[#000000] relative">
+      <SyncIndicator updating={updating} syncError={syncError} onRetry={refresh} />
       <TopBar 
         title="Calendar & Planner" 
         subtitle="Manage daily logs, scheduled events, and custom roadmap tasks."

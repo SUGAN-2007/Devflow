@@ -5,6 +5,8 @@ import TopBar from '../components/TopBar';
 import { supabase } from '../supabase';
 import { store } from '../store';
 import { applyThemeSettings } from '../App';
+import { useSWR, useUserId, getCacheKey, invalidateCache } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
 
 const accentColors = [
   { name: 'Linear', value: '#5E6AD2' },
@@ -283,12 +285,14 @@ export default function Settings() {
       setToast({ msg: 'Failed to send AI Report email', type: 'error' });
     }
   };
+  const userId = useUserId();
 
-  useEffect(() => {
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!session) return;
+  const fetchSettingsData = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    let profile = null;
+    if (session) {
       const meta = session.user?.user_metadata || {};
-      setGhProfile({
+      profile = {
         name: meta.full_name || meta.name || meta.user_name || '',
         username: meta.user_name || meta.preferred_username || '',
         email: session.user?.email || meta.email || '',
@@ -296,51 +300,78 @@ export default function Settings() {
         bio: meta.bio || '',
         location: meta.location || '',
         provider: session.user?.app_metadata?.provider || 'github',
-      });
+      };
+    }
 
-      // Load remote settings if available without wiping existing local choices
-      try {
-        const res = await store.apiGet('/api/settings', () => ({}));
-        if (res && res.user_id) {
-          const localAccent = localStorage.getItem('devflow_accent');
-          const localTheme = localStorage.getItem('devflow_theme');
-          const localFontSize = localStorage.getItem('devflow_font_size');
-          const localReduceMotion = localStorage.getItem('devflow_reduce_motion');
+    let remoteSettings = {};
+    try {
+      remoteSettings = await store.apiGet('/api/settings', () => ({}));
+    } catch (err) {
+      console.warn('Failed to load settings from DB:', err.message);
+    }
 
-          const finalAccent = localAccent || res.accent || '#FFFFFF';
-          const finalTheme = localTheme || res.theme || 'dark';
-          const finalFontSize = localFontSize || res.font_size || 'medium';
-          const finalReduceMotion = localReduceMotion !== null ? localReduceMotion === 'true' : (res.reduce_motion === true);
+    return {
+      profile,
+      settings: remoteSettings || {}
+    };
+  };
 
-          setSelectedAccent(finalAccent);
-          setTheme(finalTheme);
-          setFontSize(finalFontSize);
-          setReduceMotion(finalReduceMotion);
+  const {
+    data: settingsData,
+    updating,
+    error: syncError,
+    refresh
+  } = useSWR(
+    getCacheKey(userId, 'settings'),
+    fetchSettingsData,
+    { ttl: 30 * 60 * 1000 }
+  );
 
-          localStorage.setItem('devflow_accent', finalAccent);
-          localStorage.setItem('devflow_theme', finalTheme);
-          localStorage.setItem('devflow_font_size', finalFontSize);
-          localStorage.setItem('devflow_reduce_motion', String(finalReduceMotion));
+  useEffect(() => {
+    if (!settingsData) return;
 
-          applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
+    if (settingsData.profile) {
+      setGhProfile(settingsData.profile);
+    }
 
-          if (res.email_notifications) {
-            setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
-            if (res.email_notifications.targetEmail) {
-              setTestEmailAddress(res.email_notifications.targetEmail);
-            }
-          }
+    const res = settingsData.settings;
+    if (res && res.user_id) {
+      const localAccent = localStorage.getItem('devflow_accent');
+      const localTheme = localStorage.getItem('devflow_theme');
+      const localFontSize = localStorage.getItem('devflow_font_size');
+      const localReduceMotion = localStorage.getItem('devflow_reduce_motion');
+
+      const finalAccent = localAccent || res.accent || '#FFFFFF';
+      const finalTheme = localTheme || res.theme || 'dark';
+      const finalFontSize = localFontSize || res.font_size || 'medium';
+      const finalReduceMotion = localReduceMotion !== null ? localReduceMotion === 'true' : (res.reduce_motion === true);
+
+      setSelectedAccent(finalAccent);
+      setTheme(finalTheme);
+      setFontSize(finalFontSize);
+      setReduceMotion(finalReduceMotion);
+
+      localStorage.setItem('devflow_accent', finalAccent);
+      localStorage.setItem('devflow_theme', finalTheme);
+      localStorage.setItem('devflow_font_size', finalFontSize);
+      localStorage.setItem('devflow_reduce_motion', String(finalReduceMotion));
+
+      applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
+
+      if (res.email_notifications) {
+        setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
+        if (res.email_notifications.targetEmail) {
+          setTestEmailAddress(res.email_notifications.targetEmail);
         }
-      } catch (err) {
-        console.warn('Failed to load settings from DB:', err.message);
       }
-    });
-  }, []);
+    }
+  }, [settingsData]);
 
   const handleThemeChange = (newTheme) => {
     setTheme(newTheme);
     localStorage.setItem('devflow_theme', newTheme);
     applyThemeSettings({ theme: newTheme, accent: selectedAccent, fontSize, reduceMotion });
+    invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme: newTheme, accent: selectedAccent, fontSize, reduceMotion }).catch(() => {});
   };
 
@@ -348,6 +379,7 @@ export default function Settings() {
     setSelectedAccent(newAccent);
     localStorage.setItem('devflow_accent', newAccent);
     applyThemeSettings({ theme, accent: newAccent, fontSize, reduceMotion });
+    invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme, accent: newAccent, fontSize, reduceMotion }).catch(() => {});
   };
 
@@ -355,6 +387,7 @@ export default function Settings() {
     setFontSize(newSize);
     localStorage.setItem('devflow_font_size', newSize);
     applyThemeSettings({ theme, accent: selectedAccent, fontSize: newSize, reduceMotion });
+    invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme, accent: selectedAccent, fontSize: newSize, reduceMotion }).catch(() => {});
   };
 
@@ -368,33 +401,31 @@ export default function Settings() {
       showToast('Profile saved successfully!');
     } else if (activeSection === 'email') {
       localStorage.setItem('devflow_email_notifications', JSON.stringify(emailNotifs));
+      invalidateCache('settings', userId);
       try {
         await store.apiPost('/api/settings', {
-          emailNotifications: emailNotifs
+          email_notifications: emailNotifs
         });
-        showToast('Email notification controls saved!');
-      } catch (err) {
-        console.warn('Failed to save email settings to DB:', err.message);
-        showToast('Notification controls saved locally!');
+      } catch (e) {
+        console.warn('Could not sync email settings to server:', e);
       }
-    } else {
+      showToast('Email preferences saved!');
+    } else if (activeSection === 'appearance') {
       localStorage.setItem('devflow_theme', theme);
       localStorage.setItem('devflow_accent', selectedAccent);
       localStorage.setItem('devflow_font_size', fontSize);
       localStorage.setItem('devflow_reduce_motion', String(reduceMotion));
-      
       applyThemeSettings({ theme, accent: selectedAccent, fontSize, reduceMotion });
-
+      invalidateCache('settings', userId);
       try {
         await store.apiPost('/api/settings', {
           theme,
           accent: selectedAccent,
-          fontSize,
-          reduceMotion,
-          emailNotifications: emailNotifs
+          font_size: fontSize,
+          reduce_motion: reduceMotion
         });
-      } catch (err) {
-        console.warn('Failed to save settings to DB:', err.message);
+      } catch (e) {
+        console.warn('Could not sync appearance settings to server:', e);
       }
       
       showToast('Appearance settings saved!');
@@ -402,7 +433,8 @@ export default function Settings() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#000000]">
+    <div className="flex flex-col h-full bg-[#000000] relative">
+      <SyncIndicator updating={updating} syncError={syncError} onRetry={refresh} />
       <TopBar
         title="Settings"
         subtitle="Manage your account and preferences"

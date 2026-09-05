@@ -5,6 +5,9 @@ import { supabase } from '../supabase';
 import { store } from '../store';
 import TopBar from '../components/TopBar';
 import { API_BASE_URL } from '../config';
+import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
+import LoadingSkeleton from '../components/LoadingSkeleton';
 
 const iconMap = {
   PushEvent: GitCommit,
@@ -178,16 +181,9 @@ function Toast({ message, onClose }) {
 
 // ---------- Dashboard ----------
 export default function Dashboard() {
-  const [dbData, setDbData] = useState(null);
-  const [heatmapGrid, setHeatmapGrid] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [heatmapLoading, setHeatmapLoading] = useState(true);
-  const [tokenMissing, setTokenMissing] = useState(false);
-  const [toast, setToast] = useState(null);
-  const [aiSummary, setAiSummary] = useState(() => store.getAiSummary());
+  const userId = useUserId();
+  const cacheKey = getCacheKey(userId, 'dashboard');
 
-  const [tasks, setTasks] = useState(() => store.getTasks());
-  
   const getInitialHabits = () => {
     try {
       const saved = localStorage.getItem('gl_habits2');
@@ -212,56 +208,6 @@ export default function Dashboard() {
     return {};
   };
 
-  const [habitsList, setHabitsList] = useState(getInitialHabits);
-  const [habitLogs, setHabitLogs] = useState(getInitialLogs);
-
-  const [showAddTask, setShowAddTask] = useState(false);
-  const [newTaskLabel, setNewTaskLabel] = useState('');
-  const [newTaskColId, setNewTaskColId] = useState('todo');
-  const [sessionCompletedIds, setSessionCompletedIds] = useState(new Set());
-
-  useEffect(() => {
-    const onStorage = (e) => {
-      setTasks(store.getTasks());
-      if (!e || e.key === 'gl_habits2') {
-        setHabitsList(getInitialHabits());
-      }
-      if (!e || e.key === 'gl_logs2') {
-        setHabitLogs(getInitialLogs());
-      }
-      if (!e || e.key === 'devflow_ai_summary') {
-        setAiSummary(store.getAiSummary());
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-
-  useEffect(() => {
-    store.apiGet('/api/tasks', () => store.getTasks())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setTasks(data);
-          store.setTasks(data);
-        }
-      })
-      .catch((err) => console.warn('Failed to load tasks in Dashboard:', err.message));
-
-    Promise.all([
-      store.apiGet('/api/habits', () => getInitialHabits()),
-      store.apiGet('/api/settings', () => ({}))
-    ]).then(([habitsData, settingsData]) => {
-      if (Array.isArray(habitsData) && habitsData.length > 0) {
-        setHabitsList(habitsData);
-        localStorage.setItem('gl_habits2', JSON.stringify(habitsData));
-      }
-      if (settingsData?.habit_logs) {
-        setHabitLogs(prev => ({ ...prev, ...settingsData.habit_logs }));
-        localStorage.setItem('gl_logs2', JSON.stringify({ ...getInitialLogs(), ...settingsData.habit_logs }));
-      }
-    }).catch((err) => console.warn('Failed to load habits in Dashboard:', err.message));
-  }, []);
-
   const getProviderToken = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     const token = session?.provider_token || localStorage.getItem('provider_token') || '';
@@ -271,43 +217,78 @@ export default function Dashboard() {
     return token;
   }, []);
 
-  const fetchDashboardData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setTokenMissing(false);
-      const token = await getProviderToken();
-      if (!token) { setTokenMissing(true); setLoading(false); return; }
-      const res = await axios.get(`${API_BASE_URL}/api/github/dashboard`, {
-        headers: { 'x-provider-token': token }
-      });
-      setDbData(res.data);
-    } catch (err) {
-      console.error('Dashboard data error:', err);
-    } finally {
-      setLoading(false);
+  const [tokenMissing, setTokenMissing] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [newTaskLabel, setNewTaskLabel] = useState('');
+  const [newTaskColId, setNewTaskColId] = useState('todo');
+  const [sessionCompletedIds, setSessionCompletedIds] = useState(new Set());
+
+  // Unified Dashboard SWR Fetcher
+  const fetchDashboardAll = useCallback(async () => {
+    const token = await getProviderToken();
+    if (!token) {
+      setTokenMissing(true);
+      throw new Error('No GitHub token');
     }
+    setTokenMissing(false);
+
+    const [statsRes, heatmapRes, tasksData, habitsData, settingsData, reportRes] = await Promise.all([
+      axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+        headers: { 'x-provider-token': token }
+      }),
+      axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+        headers: { 'x-provider-token': token }
+      }).catch(() => ({ data: { grid: [] } })),
+      store.apiGet('/api/tasks', () => store.getTasks()).catch(() => store.getTasks()),
+      store.apiGet('/api/habits', () => getInitialHabits()).catch(() => getInitialHabits()),
+      store.apiGet('/api/settings', () => ({})).catch(() => ({})),
+      store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null)
+    ]);
+
+    const resolvedTasks = Array.isArray(tasksData) && tasksData.length > 0 ? tasksData : store.getTasks();
+    const resolvedHabits = Array.isArray(habitsData) && habitsData.length > 0 ? habitsData : getInitialHabits();
+    const resolvedLogs = settingsData?.habit_logs || getInitialLogs();
+    const resolvedAiSummary = reportRes?.report?.content || settingsData?.ai_summary || store.getAiSummary() || '';
+
+    return {
+      dbData: statsRes.data,
+      heatmapGrid: heatmapRes.data?.grid || [],
+      tasks: resolvedTasks,
+      habitsList: resolvedHabits,
+      habitLogs: resolvedLogs,
+      aiSummary: resolvedAiSummary,
+    };
   }, [getProviderToken]);
 
-  const fetchHeatmap = useCallback(async () => {
-    try {
-      setHeatmapLoading(true);
-      const token = await getProviderToken();
-      if (!token) return;
-      const res = await axios.get(`${API_BASE_URL}/api/github/heatmap`, {
-        headers: { 'x-provider-token': token }
-      });
-      setHeatmapGrid(res.data.grid || []);
-    } catch (err) {
-      console.error('Heatmap error:', err);
-    } finally {
-      setHeatmapLoading(false);
-    }
-  }, [getProviderToken]);
+  const { data: dashboardData, loading, updating, syncError, refresh, mutate } = useSWR(
+    cacheKey,
+    fetchDashboardAll,
+    { ttl: 10 * 60 * 1000 }
+  );
+
+  const dbData = dashboardData?.dbData || null;
+  const heatmapGrid = dashboardData?.heatmapGrid || [];
+  const tasks = dashboardData?.tasks || store.getTasks();
+  const habitsList = dashboardData?.habitsList || getInitialHabits();
+  const habitLogs = dashboardData?.habitLogs || getInitialLogs();
+  const aiSummary = dashboardData?.aiSummary || store.getAiSummary();
 
   useEffect(() => {
-    fetchDashboardData();
-    fetchHeatmap();
-  }, [fetchDashboardData, fetchHeatmap]);
+    const onStorage = (e) => {
+      if (!e || e.key === 'devflow_tasks' || e.key === 'gl_habits2' || e.key === 'gl_logs2' || e.key === 'devflow_ai_summary') {
+        mutate((prev) => ({
+          ...prev,
+          tasks: store.getTasks(),
+          habitsList: getInitialHabits(),
+          habitLogs: getInitialLogs(),
+          aiSummary: store.getAiSummary()
+        }));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [mutate]);
 
   const inProgressTasks = tasks.filter((t) => t.colId === 'in-progress' && !sessionCompletedIds.has(t.id));
   const todoTasks = tasks.filter((t) => (t.colId === 'todo' || !t.colId) && !sessionCompletedIds.has(t.id));
@@ -413,28 +394,29 @@ export default function Dashboard() {
 
   return (
     <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
+      <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar
         title="Dashboard"
         subtitle={`Good morning, ${dbData?.profile?.name || 'Developer'} — here's your overview`}
         actions={
           <>
-            <button className="btn-primary flex items-center gap-2" onClick={async () => {
-              fetchDashboardData();
-              fetchHeatmap();
-            }}>
-              <RefreshCw size={14} className={loading || heatmapLoading ? 'animate-spin' : ''} /> Refresh
+            <button className="btn-primary flex items-center gap-2" onClick={() => refresh()}>
+              <RefreshCw size={14} className={updating ? 'animate-spin' : ''} /> Refresh
             </button>
           </>
         }
       />
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
-        {tokenMissing && (
-          <div className="card text-center py-10 border border-[#FFAB40]/20 bg-[#FFAB40]/5 rounded-xl">
-            <p className="text-sm font-semibold text-white mb-2">GitHub integration token missing</p>
-            <p className="text-xs text-[#64748b] mb-4">Please log in again through GitHub to sync activities.</p>
-          </div>
-        )}
+      {loading && !dashboardData && !tokenMissing ? (
+        <LoadingSkeleton />
+      ) : (
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
+          {tokenMissing && (
+            <div className="card text-center py-10 border border-[#FFAB40]/20 bg-[#FFAB40]/5 rounded-xl">
+              <p className="text-sm font-semibold text-white mb-2">GitHub integration token missing</p>
+              <p className="text-xs text-[#64748b] mb-4">Please log in again through GitHub to sync activities.</p>
+            </div>
+          )}
 
         {!tokenMissing && (
           <>
@@ -503,7 +485,7 @@ export default function Dashboard() {
                     style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent)' }} />
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-medium uppercase tracking-widest" style={{ color: '#475569' }}>Contribution Activity</span>
-                    {heatmapLoading && <RefreshCw size={11} className="text-[#94a3b8] animate-spin" />}
+                    {updating && <RefreshCw size={11} className="text-[#94a3b8] animate-spin" />}
                   </div>
                   <CommitHeatmap grid={heatmapGrid} />
                 </div>
@@ -687,6 +669,7 @@ export default function Dashboard() {
           </>
         )}
       </div>
+      )}
 
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
     </div>

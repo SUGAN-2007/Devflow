@@ -6,6 +6,8 @@ import { supabase } from '../supabase';
 import { store } from '../store';
 import OpenRouterKeyModal from '../components/OpenRouterKeyModal';
 import { API_BASE_URL } from '../config';
+import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
+import SyncIndicator from '../components/SyncIndicator';
 
 function TrendIcon({ trend }) {
   if (trend === 'up') return <TrendingUp size={12} style={{ color: 'var(--color-accent-green)' }} />;
@@ -39,101 +41,87 @@ function sanitizeSummary(raw) {
 }
 
 export default function AISummary() {
+  const userId = useUserId();
+  const cacheKey = getCacheKey(userId, 'ai_report_daily');
+
   const [generating, setGenerating] = useState(false);
-  const [statsLoading, setStatsLoading] = useState(false);
   const [chartType, setChartType] = useState(() => localStorage.getItem('devflow_trend_chart_type') || 'bar');
   const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
-  const [dbData, setDbData] = useState(null);
-  const [heatmapGrid, setHeatmapGrid] = useState([]);
   const [tokenMissing, setTokenMissing] = useState(false);
   const [openrouterKeyMissing, setOpenrouterKeyMissing] = useState(false);
   const [showKeyModal, setShowKeyModal] = useState(false);
 
-  // Load AI summary from local storage if available
-  const [aiSummary, setAiSummary] = useState(() => sanitizeSummary(store.getAiSummary()));
+  const getProviderToken = useCallback(async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    return session?.provider_token || localStorage.getItem('provider_token') || '';
+  }, []);
 
-  // Load tasks and habits dynamically
-  const [tasks, setTasks] = useState(() => store.getTasks());
-  const [habits, setHabits] = useState(() => store.getHabits());
+  const fetchAiSummaryAll = useCallback(async () => {
+    const token = await getProviderToken();
+    if (!token) {
+      setTokenMissing(true);
+      throw new Error('No GitHub token');
+    }
+    setTokenMissing(false);
+
+    const [statsRes, heatmapRes, tasksData, habitsData, reportRes] = await Promise.all([
+      axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+        headers: { 'x-provider-token': token }
+      }).catch(() => ({ data: {} })),
+      axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+        headers: { 'x-provider-token': token }
+      }).catch(() => ({ data: { grid: [] } })),
+      store.apiGet('/api/tasks', () => store.getTasks()).catch(() => store.getTasks()),
+      store.apiGet('/api/habits', () => store.getHabits()).catch(() => store.getHabits()),
+      store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null)
+    ]);
+
+    let resolvedSummary = '';
+    if (reportRes?.report?.content) {
+      resolvedSummary = sanitizeSummary(reportRes.report.content);
+    } else {
+      const settingsRes = await store.apiGet('/api/settings', () => ({})).catch(() => ({}));
+      resolvedSummary = sanitizeSummary(settingsRes?.ai_summary || store.getAiSummary() || '');
+    }
+
+    return {
+      dbData: statsRes.data || {},
+      heatmapGrid: heatmapRes.data?.grid || [],
+      tasks: Array.isArray(tasksData) ? tasksData : store.getTasks(),
+      habits: Array.isArray(habitsData) ? habitsData : store.getHabits(),
+      aiSummary: resolvedSummary,
+    };
+  }, [getProviderToken]);
+
+  const { data: summaryData, loading, updating, syncError, refresh, mutate } = useSWR(
+    cacheKey,
+    fetchAiSummaryAll,
+    { ttl: 60 * 60 * 1000 } // 60 minutes
+  );
+
+  const dbData = summaryData?.dbData || null;
+  const heatmapGrid = summaryData?.heatmapGrid || [];
+  const tasks = summaryData?.tasks || store.getTasks();
+  const habits = summaryData?.habits || store.getHabits();
+  const aiSummary = summaryData?.aiSummary || store.getAiSummary() || '';
 
   const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
 
   // Listen for real-time task and habit updates across pages/tabs
   useEffect(() => {
     const onStorage = (e) => {
-      setTasks(store.getTasks());
-      setHabits(store.getHabits());
-      if (!e || e.key === 'devflow_ai_summary') {
-        setAiSummary(sanitizeSummary(store.getAiSummary()));
+      if (!e || e.key === 'devflow_tasks' || e.key === 'devflow_habits' || e.key === 'devflow_ai_summary') {
+        mutate((prev) => ({
+          ...prev,
+          tasks: store.getTasks(),
+          habits: store.getHabits(),
+          aiSummary: store.getAiSummary()
+        }));
       }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
-
-  // ---- Auth token helper ----
-  const getProviderToken = useCallback(async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    return session?.provider_token || localStorage.getItem('provider_token') || '';
-  }, []);
-
-  // ---- Fetch workspace details ----
-  const fetchAllData = useCallback(async () => {
-    try {
-      setStatsLoading(true);
-      setTokenMissing(false);
-      const token = await getProviderToken();
-      if (!token) {
-        setTokenMissing(true);
-        setStatsLoading(false);
-        return;
-      }
-
-      // Fetch stats
-      const statsRes = await axios.get(`${API_BASE_URL}/api/github/dashboard`, {
-        headers: { 'x-provider-token': token }
-      });
-      setDbData(statsRes.data);
-
-      // Fetch heatmap
-      const heatmapRes = await axios.get(`${API_BASE_URL}/api/github/heatmap`, {
-        headers: { 'x-provider-token': token }
-      });
-      setHeatmapGrid(heatmapRes.data.grid || []);
-
-      // Fetch synced tasks and habits
-      try {
-        const fetchedTasks = await store.apiGet('/api/tasks', () => store.getTasks());
-        if (Array.isArray(fetchedTasks)) setTasks(fetchedTasks);
-        
-        const fetchedHabits = await store.apiGet('/api/habits', () => store.getHabits());
-        if (Array.isArray(fetchedHabits)) setHabits(fetchedHabits);
-      } catch (syncErr) {
-        console.warn('Task/habit sync fallback in AISummary:', syncErr.message);
-      }
-
-      // Fetch settings to retrieve persisted summary only if not in local storage
-      try {
-        const settingsRes = await store.apiGet('/api/settings', () => ({}));
-        if (settingsRes && settingsRes.ai_summary && !store.getAiSummary()) {
-          const sanitized = sanitizeSummary(settingsRes.ai_summary);
-          setAiSummary(sanitized);
-          store.setAiSummary(sanitized);
-        }
-      } catch (settingsErr) {
-        console.warn('Failed to load settings in AISummary:', settingsErr.message);
-      }
-
-    } catch (err) {
-      console.error('AI summary page fetch error:', err);
-    } finally {
-      setStatsLoading(false);
-    }
-  }, [getProviderToken]);
-
-  useEffect(() => {
-    fetchAllData();
-  }, [fetchAllData]);
+  }, [mutate]);
 
   // ---- Generate AI Summary (Only on Regenerate button click) ----
   const handleRegenerate = async () => {
@@ -144,7 +132,7 @@ export default function AISummary() {
       const token = await getProviderToken();
       if (!token) {
         setTokenMissing(true);
-        setLoading(false);
+        setGenerating(false);
         return;
       }
 
@@ -163,14 +151,23 @@ export default function AISummary() {
       setDbData(currentDb);
       setHeatmapGrid(currentGrid);
 
-      const res = await store.apiPost('/api/ai/summary', {
+      const res = await store.apiPost('/api/ai/report/generate', {
+        type: 'daily',
         activity: currentDb?.activity || [],
         stats: currentDb?.stats || {},
         heatmapGrid: currentGrid || [],
         username: currentDb?.profile?.name || 'Developer'
+      }).catch(async () => {
+        // Fallback to /api/ai/summary if /report/generate fails
+        return await store.apiPost('/api/ai/summary', {
+          activity: currentDb?.activity || [],
+          stats: currentDb?.stats || {},
+          heatmapGrid: currentGrid || [],
+          username: currentDb?.profile?.name || 'Developer'
+        });
       });
 
-      const text = sanitizeSummary(res.summary || '');
+      const text = sanitizeSummary(res.report?.content || res.summary || '');
       setAiSummary(text);
       store.setAiSummary(text); // Replaces the stored report in localStorage and triggers storage event
     } catch (err) {
@@ -285,6 +282,7 @@ export default function AISummary() {
 
   return (
     <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
+      <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar title="AI Summary" subtitle="Intelligent insights powered by your activity data"
         actions={
           <button

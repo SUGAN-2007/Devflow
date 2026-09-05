@@ -10,6 +10,9 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { Sparkles } from 'lucide-react';
 import { store } from './store';
 import { API_BASE_URL } from './config';
+import { clearAllUserCache } from './hooks/useSWR';
+
+import LoadingSkeleton from './components/LoadingSkeleton';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const GitHubAnalytics = lazy(() => import('./pages/GitHub'));
@@ -150,6 +153,9 @@ function RequireAuth() {
     // Listen for auth events
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session);
+      if (event === 'SIGNED_OUT') {
+        clearAllUserCache();
+      }
       if (session?.provider_token) {
         localStorage.setItem('provider_token', session.provider_token);
       }
@@ -238,17 +244,10 @@ export default function App() {
     });
   }, []);
 
-  const PageLoader = (
-    <div className="flex items-center justify-center min-h-[400px] w-full text-[#64748b]">
-      <Sparkles className="animate-spin text-[#4FC3F7] mr-2" size={20} />
-      <span>Loading view...</span>
-    </div>
-  );
-
   return (
     <ErrorBoundary>
       <Router>
-        <Suspense fallback={PageLoader}>
+        <Suspense fallback={<LoadingSkeleton />}>
           <Routes>
             {/* Unprotected SSO auth routes */}
             <Route path="/login" element={<Login />} />
