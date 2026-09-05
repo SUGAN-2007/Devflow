@@ -214,10 +214,10 @@ export default function Notes() {
       <TopBar title="Notes" subtitle="Your personal note taker"
         actions={<button className="btn-primary flex items-center gap-2" onClick={showNewNotePanel}><Plus size={14} />New Note</button>}
       />
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         {/* Sidebar */}
-        <div className="w-72 flex flex-col flex-shrink-0 overflow-hidden" style={{ borderRight: '1px solid #27272B' }}>
-          <div className="p-4" style={{ borderBottom: '1px solid #27272B' }}>
+        <div className={`w-full md:w-72 flex flex-col flex-shrink-0 overflow-hidden ${selected ? 'hidden md:flex' : 'flex'}`} style={{ borderRight: '1px solid #27272B', borderBottom: '1px solid #27272B' }}>
+          <div className="p-3 sm:p-4" style={{ borderBottom: '1px solid #27272B' }}>
             <div className="relative">
               <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: '#64748b' }} />
               <input className="input pl-8" placeholder="Search notes..." value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -265,10 +265,10 @@ export default function Notes() {
         </div>
 
         {/* Main area */}
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className={`flex-1 flex flex-col overflow-hidden ${!selected ? 'hidden md:flex' : 'flex'}`}>
           {!selected ? (
             /* ── Empty / jot panel ── */
-            <div className="flex-1 flex flex-col items-center justify-center gap-6 p-8 max-w-xl mx-auto w-full">
+            <div className="flex-1 flex flex-col items-center justify-center gap-6 p-4 sm:p-8 max-w-xl mx-auto w-full">
               <div className="w-16 h-16 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(255,171,64,0.1)', border: '1px solid rgba(255,171,64,0.2)' }}>
                 <Plus size={28} style={{ color: '#FFAB40' }} />
               </div>
@@ -308,7 +308,14 @@ export default function Notes() {
             /* ── Note editor/viewer ── */
             <div className="flex-1 flex flex-col overflow-hidden">
               {/* Toolbar */}
-              <div className="flex items-center gap-1 px-6 py-3" style={{ borderBottom: '1px solid #27272B' }}>
+              <div className="flex flex-wrap items-center gap-1.5 px-4 sm:px-6 py-2.5 sm:py-3" style={{ borderBottom: '1px solid #27272B' }}>
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  className="md:hidden text-xs text-[#94a3b8] hover:text-white mr-1.5 flex items-center gap-1 font-semibold px-2 py-1 rounded bg-white/[0.05]"
+                >
+                  ← All
+                </button>
                 {editing && [
                   { icon: Bold,   label: 'Bold',    active: isBoldActive,   action: () => { formatText('bold');   updateActiveStates(); } },
                   { icon: Italic, label: 'Italic',  active: isItalicActive, action: () => { formatText('italic'); updateActiveStates(); } },

@@ -25,85 +25,107 @@ const navItems = [
   { path: '/settings', label: 'Settings', icon: Settings, color: '#94a3b8' },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ isOpen, onClose }) {
   return (
-    <aside
-      className="fixed left-0 top-0 h-screen flex flex-col z-20"
-      style={{ width: 236, background: '#000000', borderRight: '1px solid #27272B' }}
-    >
-      {/* Logo */}
-      <div className="px-5 pt-6 pb-4 flex items-center gap-2.5">
+    <>
+      {/* Mobile backdrop overlay */}
+      {isOpen && (
         <div
-          className="w-8 h-8 rounded-lg flex items-center justify-center"
-          style={{ background: 'var(--background-image-cyan-gradient)', boxShadow: '0 0 14px var(--shadow-glow-color, rgba(79,195,247,0.4))' }}
-        >
-          <Zap size={16} className="text-black" />
-        </div>
-        <div>
-          <span className="font-bold text-white tracking-tight">GitLytics</span>
-          <span className="block text-xs" style={{ color: '#64748b', lineHeight: 1 }}>v2.4.1</span>
-        </div>
-      </div>
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-30 lg:hidden transition-opacity"
+          onClick={onClose}
+        />
+      )}
 
-      {/* Category label */}
-      <div className="px-5 py-2">
-        <p className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#475569' }}>Workspace</p>
-      </div>
-
-      {/* Nav */}
-      <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              className={({ isActive }) =>
-                `w-full text-left group transition-all duration-150 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                  isActive ? 'bg-opacity-20' : ''
-                }`
-              }
-              style={({ isActive }) =>
-                isActive
-                  ? {
-                      background: `color-mix(in srgb, ${item.color} 9%, transparent)`,
-                      border: `1px solid color-mix(in srgb, ${item.color} 19%, transparent)`,
-                      color: item.color,
-                    }
-                  : { color: '#94a3b8', border: '1px solid transparent' }
-              }
+      <aside
+        className={`fixed left-0 top-0 h-screen flex flex-col z-40 transition-transform duration-250 ease-in-out ${
+          isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
+        style={{ width: 236, background: '#000000', borderRight: '1px solid #27272B' }}
+      >
+        {/* Logo */}
+        <div className="px-5 pt-6 pb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-8 h-8 rounded-lg flex items-center justify-center"
+              style={{ background: 'var(--background-image-cyan-gradient)', boxShadow: '0 0 14px var(--shadow-glow-color, rgba(79,195,247,0.4))' }}
             >
-              {({ isActive }) => (
-                <>
-                  <Icon
-                    size={16}
-                    style={isActive ? { color: item.color } : {}}
-                    className={!isActive ? 'group-hover:text-slate-300 transition-colors' : ''}
-                  />
-                  <span className={`flex-1 ${!isActive ? 'group-hover:text-slate-300 transition-colors' : ''}`}>
-                    {item.label}
-                  </span>
-                  {isActive && <ChevronRight size={12} style={{ color: item.color, opacity: 0.6 }} />}
-                </>
-              )}
-            </NavLink>
-          );
-        })}
-      </nav>
+              <Zap size={16} className="text-black" />
+            </div>
+            <div>
+              <span className="font-bold text-white tracking-tight">GitLytics</span>
+              <span className="block text-xs" style={{ color: '#64748b', lineHeight: 1 }}>v2.4.1</span>
+            </div>
+          </div>
+          {/* Close button for mobile */}
+          <button
+            onClick={onClose}
+            className="lg:hidden p-1.5 rounded-lg text-[#64748b] hover:text-white hover:bg-white/[0.05]"
+          >
+            ✕
+          </button>
+        </div>
 
-      {/* Bottom divider + logout */}
-      <div className="mt-auto px-3 pb-5" style={{ borderTop: '1px solid #27272B', paddingTop: 16 }}>
-        <button
-          onClick={() => supabase.auth.signOut()}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 group"
-          style={{ color: '#64748b', border: '1px solid transparent' }}
-          onMouseEnter={e => { e.currentTarget.style.color = '#EF9A9A'; e.currentTarget.style.borderColor = 'rgba(239,154,154,0.2)'; e.currentTarget.style.background = 'rgba(239,154,154,0.06)'; }}
-          onMouseLeave={e => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = 'transparent'; e.currentTarget.style.background = ''; }}
-        >
-          <LogOut size={15} />
-          <span>Sign out</span>
-        </button>
-      </div>
-    </aside>
+        {/* Category label */}
+        <div className="px-5 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#475569' }}>Workspace</p>
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => { if (onClose) onClose(); }}
+                className={({ isActive }) =>
+                  `w-full text-left group transition-all duration-150 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                    isActive ? 'bg-opacity-20' : ''
+                  }`
+                }
+                style={({ isActive }) =>
+                  isActive
+                    ? {
+                        background: `color-mix(in srgb, ${item.color} 9%, transparent)`,
+                        border: `1px solid color-mix(in srgb, ${item.color} 19%, transparent)`,
+                        color: item.color,
+                      }
+                    : { color: '#94a3b8', border: '1px solid transparent' }
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      size={16}
+                      style={isActive ? { color: item.color } : {}}
+                      className={!isActive ? 'group-hover:text-slate-300 transition-colors' : ''}
+                    />
+                    <span className={`flex-1 ${!isActive ? 'group-hover:text-slate-300 transition-colors' : ''}`}>
+                      {item.label}
+                    </span>
+                    {isActive && <ChevronRight size={12} style={{ color: item.color, opacity: 0.6 }} />}
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        {/* Bottom divider + logout */}
+        <div className="mt-auto px-3 pb-5" style={{ borderTop: '1px solid #27272B', paddingTop: 16 }}>
+          <button
+            onClick={() => supabase.auth.signOut()}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 group"
+            style={{ color: '#64748b', border: '1px solid transparent' }}
+            onMouseEnter={e => { e.currentTarget.style.color = '#EF9A9A'; e.currentTarget.style.borderColor = 'rgba(239,154,154,0.2)'; e.currentTarget.style.background = 'rgba(239,154,154,0.06)'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = 'transparent'; e.currentTarget.style.background = ''; }}
+          >
+            <LogOut size={15} />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+    </>
   );
 }

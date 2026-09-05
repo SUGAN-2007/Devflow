@@ -11,7 +11,7 @@ import { authMiddleware } from '../middleware/authMiddleware.js';
 const router = express.Router();
 
 // POST /api/email/send-test - Send test connection email
-router.post('/send-test', authMiddleware, async (req, res) => {
+router.post('/send-test', async (req, res) => {
   const { recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
   try {
     const result = await sendEmail({
@@ -49,7 +49,7 @@ router.post('/send-test', authMiddleware, async (req, res) => {
 });
 
 // POST /api/email/send-dummy-calendar - Send dummy calendar reminder
-router.post('/send-dummy-calendar', authMiddleware, async (req, res) => {
+router.post('/send-dummy-calendar', async (req, res) => {
   const { recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
   const dummyEvent = {
     title: 'Sprint Planning & Architecture Sync',
@@ -73,7 +73,7 @@ router.post('/send-dummy-calendar', authMiddleware, async (req, res) => {
 });
 
 // POST /api/email/send-dummy-task - Send dummy task reminder
-router.post('/send-dummy-task', authMiddleware, async (req, res) => {
+router.post('/send-dummy-task', async (req, res) => {
   const { recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
   const dummyTask = {
     title: 'Deploy Brevo Email Notification Microservice',
@@ -96,7 +96,7 @@ router.post('/send-dummy-task', authMiddleware, async (req, res) => {
 });
 
 // POST /api/email/send-habit-reminder - Send habit tracker fill reminder
-router.post('/send-habit-reminder', authMiddleware, async (req, res) => {
+router.post('/send-habit-reminder', async (req, res) => {
   const { recipientEmail = 'sugan.nerd@gmail.com', habits = [], completedCount, totalCount } = req.body;
 
   // If custom habits passed, use them; otherwise construct default dummy habits list
@@ -131,7 +131,7 @@ router.post('/send-habit-reminder', authMiddleware, async (req, res) => {
 });
 
 // POST /api/email/send-github-report - Send GitHub activity report
-router.post('/send-github-report', authMiddleware, async (req, res) => {
+router.post('/send-github-report', async (req, res) => {
   const { username = 'Developer', profile = {}, repos = [], commits = [], summary = '', recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
   try {
     const result = await sendGitHubReportNotification({

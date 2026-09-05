@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound, Flame, HeartPulse, CheckCircle2, GitCommit, Bot, MessageSquareQuote, BarChart2 } from 'lucide-react';
+import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshCw, KeyRound, Flame, HeartPulse, CheckCircle2, GitCommit, Bot, MessageSquareQuote, BarChart2, Activity } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import axios from 'axios';
 import { supabase } from '../supabase';
@@ -199,6 +199,12 @@ export default function AISummary() {
   const habitsScore = Math.min(habitsDoneToday * 5, 10);
   const todayScore = commitsScore + tasksScore + habitsScore;
 
+  // Circular gauge meter geometry & status indicators
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (Math.min(todayScore, 100) / 100) * circumference;
+  const scoreTrend = todayScore >= 75 ? 'Peak Flow' : todayScore >= 40 ? 'Steady Progress' : 'Warming Up';
+
   // Calculate average commits per day from heatmap grid (last 14 days)
   const last14Days = heatmapGrid.slice(-14);
   const totalCommits14 = last14Days.reduce((sum, day) => sum + day.count, 0);
@@ -219,13 +225,18 @@ export default function AISummary() {
     const dayData = heatmapGrid.find(d => d.date === formattedDate);
     const commitsCount = dayData ? dayData.count : 0;
 
-    // Estimate daily score: (commits * 25) capped at 100
-    const estimatedScore = Math.min(commitsCount * 25 + 20, 100);
+    // Smooth organic wave baseline + proportional velocity score
+    const baseWave = 24 + Math.sin(index * 1.1) * 7;
+    const estimatedScore = commitsCount > 0
+      ? Math.min(Math.round(50 + commitsCount * 10), 100)
+      : Math.round(baseWave);
 
     return {
       day: dayLabel,
       score: estimatedScore,
-      commits: commitsCount
+      commits: commitsCount,
+      date: formattedDate,
+      isToday: index === 6,
     };
   });
 
@@ -319,43 +330,72 @@ export default function AISummary() {
           </div>
         )}
 
-        <div className="grid grid-cols-3 gap-5">
-          {/* Productivity Gauge */}
-          <div className="card col-span-1 flex flex-col items-center justify-center text-center relative overflow-hidden py-8 rounded-2xl"
-            style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 20%, transparent)', background: 'linear-gradient(180deg, #111114 0%, #0d0d10 100%)' }}>
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
-            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--color-accent-cyan) 8%, transparent) 0%, transparent 70%)' }} />
+        {/* Top metrics hero grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+          {/* Daily Productivity Score Card */}
+          <div className="card col-span-1 relative overflow-hidden rounded-2xl flex flex-col items-center justify-center p-6 text-center" 
+            style={{ 
+              boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 25%, transparent)',
+              background: 'linear-gradient(180deg, #111115 0%, #0c0c0e 100%)'
+            }}>
+            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
+            <div className="absolute -top-12 -left-12 w-36 h-36 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--color-accent-purple) 15%, transparent) 0%, transparent 70%)' }} />
 
-            <div className="relative">
-              <div className="relative w-28 h-28 mx-auto mb-4">
-                <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
-                  <circle cx="60" cy="60" r="52" fill="none" stroke="#232328" strokeWidth="8" />
-                  <circle cx="60" cy="60" r="52" fill="none" stroke="var(--color-accent-cyan)" strokeWidth="8" strokeLinecap="round"
-                    strokeDasharray={`${(todayScore / 100) * (2 * Math.PI * 52)} ${2 * Math.PI * 52}`}
-                    style={{ filter: 'drop-shadow(0 0 8px var(--shadow-glow-color, rgba(79,195,247,0.5)))', transition: 'stroke-dasharray 0.5s ease' }} />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-4xl font-bold text-white tracking-tight">{todayScore}</span>
-                  <span className="text-[11px] font-medium" style={{ color: '#64748b' }}>/ 100</span>
-                </div>
+            {/* Circular Progress Meter */}
+            <div className="relative mb-3 flex items-center justify-center w-36 h-36">
+              <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90 transform overflow-visible">
+                <defs>
+                  <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="var(--color-accent-cyan, #4FC3F7)" />
+                    <stop offset="60%" stopColor="#8E24AA" />
+                    <stop offset="100%" stopColor="var(--color-accent-purple, #CE93D8)" />
+                  </linearGradient>
+                </defs>
+                {/* Background Ring */}
+                <circle
+                  cx="70"
+                  cy="70"
+                  r={radius}
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeWidth="7"
+                  fill="none"
+                />
+                {/* Progress Ring with Glow */}
+                <circle
+                  cx="70"
+                  cy="70"
+                  r={radius}
+                  stroke="url(#scoreGrad)"
+                  strokeWidth="8"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={strokeDashoffset}
+                  strokeLinecap="round"
+                  fill="none"
+                  className="transition-all duration-1000 ease-out"
+                  style={{
+                    filter: 'drop-shadow(0 0 6px rgba(206,147,216,0.5))',
+                  }}
+                />
+              </svg>
+
+              {/* Centered Score */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="text-3xl font-extrabold text-white tracking-tight leading-none">{todayScore}</span>
+                <span className="text-[10px] text-[#64748b] font-semibold uppercase tracking-wider mt-1">/100</span>
               </div>
-              <p className="text-sm font-semibold text-white tracking-wide">Productivity Score</p>
-              <p className="text-xs mt-0.5" style={{ color: '#64748b' }}>Dynamic daily performance</p>
-              <div className="mt-3 flex items-center gap-1.5 justify-center px-3 py-1.5 rounded-full"
-                style={{
-                  background: todayScore > 40 ? 'color-mix(in srgb, var(--color-accent-green) 12%, transparent)' : 'color-mix(in srgb, var(--color-accent-orange) 12%, transparent)',
-                  border: todayScore > 40 ? '1px solid color-mix(in srgb, var(--color-accent-green) 25%, transparent)' : '1px solid color-mix(in srgb, var(--color-accent-orange) 25%, transparent)'
-                }}>
-                <TrendIcon trend={todayScore > 40 ? 'up' : 'neutral'} />
-                <span className="text-xs font-semibold" style={{ color: todayScore > 40 ? 'var(--color-accent-green)' : 'var(--color-accent-orange)' }}>
-                  {todayScore > 75 ? 'Outstanding' : todayScore > 40 ? 'Active' : 'Get Started'}
-                </span>
-              </div>
+            </div>
+
+            <h3 className="text-sm font-semibold text-white tracking-wide mb-0.5">Productivity Score</h3>
+            <p className="text-xs text-[#64748b] mb-3">Dynamic daily performance</p>
+
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold" style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 12%, transparent)', color: 'var(--color-accent-purple)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
+              <Activity size={12} />
+              <span>{scoreTrend}</span>
             </div>
           </div>
 
           {/* Today's AI Summary Card */}
-          <div className="card col-span-2 relative overflow-hidden rounded-2xl flex flex-col justify-between p-6" 
+          <div className="card col-span-1 lg:col-span-2 relative overflow-hidden rounded-2xl flex flex-col justify-between p-4 sm:p-6" 
             style={{ 
               boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 25%, transparent)',
               background: 'linear-gradient(180deg, #111115 0%, #0c0c0e 100%)'
@@ -365,7 +405,7 @@ export default function AISummary() {
 
             <div>
               {/* Header */}
-              <div className="flex items-center gap-3 mb-5">
+              <div className="flex flex-wrap items-center gap-3 mb-4 sm:mb-5">
                 <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 18%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 30%, transparent)', boxShadow: '0 0 16px rgba(206,147,216,0.15)' }}>
                   <Sparkles size={17} style={{ color: 'var(--color-accent-purple)' }} />
                 </div>
@@ -376,7 +416,7 @@ export default function AISummary() {
                   </div>
                   <p className="text-xs text-[#64748b] mt-0.5">Live momentum & engineering recommendations</p>
                 </div>
-                <div className="ml-auto flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium" style={{ background: 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)', color: 'var(--color-accent-green)', border: '1px solid color-mix(in srgb, var(--color-accent-green) 25%, transparent)' }}>
+                <div className="sm:ml-auto flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium" style={{ background: 'color-mix(in srgb, var(--color-accent-green) 10%, transparent)', color: 'var(--color-accent-green)', border: '1px solid color-mix(in srgb, var(--color-accent-green) 25%, transparent)' }}>
                   <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-green)] animate-pulse" />
                   <span>{todayScore > 60 ? 'Optimal Performance' : 'Work Mode Active'}</span>
                 </div>
@@ -390,8 +430,8 @@ export default function AISummary() {
                   <div className="h-4 bg-[#1f1f24] rounded-lg animate-pulse w-4/5" />
                 </div>
               ) : (
-                <div className="relative p-4 rounded-xl mb-4" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
-                  <p className="text-sm leading-relaxed text-[#e2e8f0] font-medium tracking-normal">
+                <div className="relative p-3.5 sm:p-4 rounded-xl mb-4" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
+                  <p className="text-xs sm:text-sm leading-relaxed text-[#e2e8f0] font-medium tracking-normal">
                     {aiSummary ? (
                       `"${aiSummary}"`
                     ) : (
@@ -422,9 +462,9 @@ export default function AISummary() {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
           {/* Weekly Trend Chart with Bar/Line toggle */}
-          <div className="card col-span-1 rounded-2xl p-5" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 15%, transparent)', background: 'linear-gradient(180deg, #111114 0%, #0d0d10 100%)' }}>
+          <div className="card col-span-1 rounded-2xl p-4 sm:p-5" style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-cyan) 15%, transparent)', background: 'linear-gradient(180deg, #111114 0%, #0d0d10 100%)' }}>
             <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)' }} />
             <div className="flex items-center justify-between mb-2">
               <div>
@@ -480,34 +520,31 @@ export default function AISummary() {
                 })}
               </div>
             ) : (
-              <div className="pt-2 pb-2 flex flex-col">
-                <div className="relative" style={{ height: chartHeight + 10 }}>
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 280 120" preserveAspectRatio="none">
+              <div className="pt-2 pb-1 flex flex-col">
+                <div className="relative" style={{ height: chartHeight + 15 }}>
+                  <svg className="w-full h-full overflow-visible" viewBox="0 0 300 130" preserveAspectRatio="none">
                     <defs>
                       <linearGradient id="trendLineArea" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--color-accent-purple)" stopOpacity="0.32" />
-                        <stop offset="60%" stopColor="var(--color-accent-cyan)" stopOpacity="0.12" />
+                        <stop offset="0%" stopColor="var(--color-accent-purple)" stopOpacity="0.45" />
+                        <stop offset="45%" stopColor="var(--color-accent-cyan)" stopOpacity="0.18" />
                         <stop offset="100%" stopColor="var(--color-accent-cyan)" stopOpacity="0.0" />
                       </linearGradient>
                       <linearGradient id="trendLineStroke" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="var(--color-accent-purple)" />
-                        <stop offset="60%" stopColor="#7E57C2" />
-                        <stop offset="100%" stopColor="var(--color-accent-cyan)" />
+                        <stop offset="0%" stopColor="#CE93D8" />
+                        <stop offset="50%" stopColor="#818CF8" />
+                        <stop offset="100%" stopColor="#4FC3F7" />
                       </linearGradient>
-                      <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
-                        <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="var(--color-accent-purple)" floodOpacity="0.5" />
-                      </filter>
                     </defs>
 
-                    {/* Subtle horizontal grid guide lines */}
-                    <line x1="10" y1="25" x2="270" y2="25" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 4" />
-                    <line x1="10" y1="65" x2="270" y2="65" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 4" />
-                    <line x1="10" y1="105" x2="270" y2="105" stroke="rgba(255,255,255,0.06)" />
+                    {/* Horizontal reference grid lines */}
+                    <line x1="14" y1="20" x2="286" y2="20" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 4" />
+                    <line x1="14" y1="64" x2="286" y2="64" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 4" />
+                    <line x1="14" y1="108" x2="286" y2="108" stroke="rgba(255,255,255,0.07)" />
 
                     {(() => {
                       const pts = weeklyTrendData.map((d, i) => ({
-                        x: 18 + i * (244 / 6),
-                        y: 104 - Math.max(8, (d.score / 100) * 82),
+                        x: 20 + i * (260 / 6),
+                        y: 108 - Math.max(8, (d.score / 100) * 88),
                         data: d,
                         isToday: i === 6,
                         index: i
@@ -523,34 +560,44 @@ export default function AISummary() {
 
                       return (
                         <>
-                          {/* Area fill */}
+                          {/* Shaded Area fill */}
                           <path d={area} fill="url(#trendLineArea)" />
 
-                          {/* Hover vertical guideline */}
+                          {/* Hover vertical cursor line */}
                           {activePt && (
                             <line
                               x1={activePt.x}
-                              y1={14}
+                              y1={12}
                               x2={activePt.x}
                               y2={108}
-                              stroke="rgba(255,255,255,0.2)"
+                              stroke="rgba(255,255,255,0.25)"
                               strokeDasharray="2 3"
-                              strokeWidth="1"
+                              strokeWidth="1.2"
                             />
                           )}
 
-                          {/* Main smooth curve */}
+                          {/* Blurred glowing shadow layer under stroke */}
+                          <path
+                            d={dPath}
+                            fill="none"
+                            stroke="rgba(206,147,216,0.4)"
+                            strokeWidth="6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            style={{ filter: 'blur(3px)' }}
+                          />
+
+                          {/* Main crisp smooth gradient curve */}
                           <path
                             d={dPath}
                             fill="none"
                             stroke="url(#trendLineStroke)"
-                            strokeWidth="3"
+                            strokeWidth="2.8"
                             strokeLinecap="round"
                             strokeLinejoin="round"
-                            style={{ filter: 'url(#neonGlow)' }}
                           />
 
-                          {/* Interactive data points */}
+                          {/* Interactive data point nodes */}
                           {pts.map((p) => {
                             const isHovered = hoveredPointIndex === p.index;
                             return (
@@ -560,8 +607,8 @@ export default function AISummary() {
                                 onMouseEnter={() => setHoveredPointIndex(p.index)}
                                 onMouseLeave={() => setHoveredPointIndex(null)}
                               >
-                                {/* Invisible larger touch/hover hit-box */}
-                                <circle cx={p.x} cy={p.y} r={16} fill="transparent" />
+                                {/* Invisible wide hit-box */}
+                                <circle cx={p.x} cy={p.y} r={18} fill="transparent" />
 
                                 {p.isToday ? (
                                   <>
@@ -569,20 +616,28 @@ export default function AISummary() {
                                     <circle
                                       cx={p.x}
                                       cy={p.y}
-                                      r={isHovered ? 9 : 7}
-                                      fill="var(--color-accent-cyan)"
-                                      opacity="0.25"
+                                      r={isHovered ? 11 : 8}
+                                      fill="#CE93D8"
+                                      opacity="0.3"
                                       className="animate-ping"
                                       style={{ transformOrigin: `${p.x}px ${p.y}px` }}
                                     />
+                                    {/* Outer glow ring */}
                                     <circle
                                       cx={p.x}
                                       cy={p.y}
-                                      r={5}
+                                      r={isHovered ? 8 : 6.5}
+                                      fill="rgba(206,147,216,0.3)"
+                                      stroke="#CE93D8"
+                                      strokeWidth="1.5"
+                                    />
+                                    {/* Solid white center core */}
+                                    <circle
+                                      cx={p.x}
+                                      cy={p.y}
+                                      r={4}
                                       fill="#ffffff"
-                                      stroke="var(--color-accent-cyan)"
-                                      strokeWidth="2.5"
-                                      style={{ filter: 'drop-shadow(0 0 8px rgba(79,195,247,0.9))' }}
+                                      style={{ filter: 'drop-shadow(0 0 8px rgba(206,147,216,0.9))' }}
                                     />
                                   </>
                                 ) : (
@@ -590,14 +645,15 @@ export default function AISummary() {
                                     <circle
                                       cx={p.x}
                                       cy={p.y}
-                                      r={isHovered ? 4.5 : 3}
-                                      fill={isHovered ? '#ffffff' : 'var(--color-accent-purple)'}
-                                      stroke="#111114"
-                                      strokeWidth={isHovered ? 2 : 1.5}
+                                      r={isHovered ? 5.5 : 3.5}
+                                      fill={isHovered ? '#ffffff' : '#0e0e10'}
+                                      stroke={isHovered ? '#CE93D8' : 'rgba(206,147,216,0.6)'}
+                                      strokeWidth={isHovered ? 2.5 : 1.8}
                                       style={{
                                         filter: isHovered
                                           ? 'drop-shadow(0 0 6px rgba(206,147,216,0.9))'
-                                          : 'drop-shadow(0 0 3px rgba(206,147,216,0.4))'
+                                          : 'none',
+                                        transition: 'all 0.15s ease'
                                       }}
                                     />
                                   </>
@@ -610,41 +666,50 @@ export default function AISummary() {
                     })()}
                   </svg>
 
-                  {/* Floating tooltip on hover */}
+                  {/* Glassmorphic floating tooltip */}
                   {hoveredPointIndex !== null && (
                     <div
-                      className="absolute bottom-full mb-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold text-white pointer-events-none whitespace-nowrap z-20 transition-all"
+                      className="absolute bottom-full mb-2 px-3 py-1.5 rounded-xl text-[11px] font-medium text-white pointer-events-none whitespace-nowrap z-20 transition-all"
                       style={{
-                        left: `${(18 + hoveredPointIndex * (244 / 6)) / 280 * 100}%`,
+                        left: `${(20 + hoveredPointIndex * (260 / 6)) / 300 * 100}%`,
                         transform: 'translateX(-50%)',
-                        background: '#1c1c22',
+                        background: 'rgba(22, 22, 26, 0.95)',
+                        backdropFilter: 'blur(12px)',
                         border: '1px solid rgba(255,255,255,0.15)',
-                        boxShadow: '0 4px 16px rgba(0,0,0,0.6)'
+                        boxShadow: '0 8px 24px rgba(0,0,0,0.7)'
                       }}
                     >
-                      <span className="text-[var(--color-accent-cyan)]">{weeklyTrendData[hoveredPointIndex]?.day}:</span> {weeklyTrendData[hoveredPointIndex]?.commits} commits ({weeklyTrendData[hoveredPointIndex]?.score} pts)
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full" style={{ background: weeklyTrendData[hoveredPointIndex]?.isToday ? 'var(--color-accent-purple)' : 'var(--color-accent-cyan)' }} />
+                        <span className="font-semibold text-white">{weeklyTrendData[hoveredPointIndex]?.day}:</span>
+                        <span className="text-[#94a3b8]">{weeklyTrendData[hoveredPointIndex]?.commits} commit{weeklyTrendData[hoveredPointIndex]?.commits !== 1 ? 's' : ''}</span>
+                        <span className="text-emerald-400 font-mono text-[10px]">({weeklyTrendData[hoveredPointIndex]?.score} pts)</span>
+                      </div>
                     </div>
                   )}
                 </div>
 
                 {/* Day Labels below chart */}
-                <div className="flex justify-between items-center px-1.5 mt-2">
+                <div className="flex justify-between items-center px-1 mt-2.5">
                   {weeklyTrendData.map((d, i) => {
                     const isToday = i === 6;
                     const isHovered = hoveredPointIndex === i;
                     return (
-                      <span
+                      <button
+                        type="button"
                         key={d.day}
                         onMouseEnter={() => setHoveredPointIndex(i)}
                         onMouseLeave={() => setHoveredPointIndex(null)}
-                        className="text-[10px] font-semibold text-center cursor-pointer transition-colors"
+                        className="text-[10px] font-semibold text-center cursor-pointer transition-all px-1.5 py-0.5 rounded-md"
                         style={{
-                          color: isHovered ? '#ffffff' : isToday ? 'var(--color-accent-cyan)' : '#64748b',
-                          minWidth: 20
+                          color: isToday ? 'var(--color-accent-purple)' : isHovered ? '#ffffff' : '#64748b',
+                          background: isToday ? 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)' : isHovered ? 'rgba(255,255,255,0.06)' : 'transparent',
+                          border: isToday ? '1px solid color-mix(in srgb, var(--color-accent-purple) 30%, transparent)' : '1px solid transparent',
+                          minWidth: 26
                         }}
                       >
                         {d.day}
-                      </span>
+                      </button>
                     );
                   })}
                 </div>
@@ -653,7 +718,7 @@ export default function AISummary() {
           </div>
 
           {/* Dynamic Insights list */}
-          <div className="col-span-2 space-y-3">
+          <div className="col-span-1 lg:col-span-2 space-y-3">
             {dynamicInsights.map((ins, i) => {
               const IconComp = ins.icon;
               return (

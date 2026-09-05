@@ -169,12 +169,16 @@ function Badge({ children, color }) {
 
 function SectionHeader({ icon, title, children }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+      <div className="flex items-center gap-2">
         <span style={{ fontSize: 14 }}>{icon}</span>
         <span style={{ fontSize: 14, fontWeight: 700, color: T.tx }}>{title}</span>
       </div>
-      {children}
+      {children && (
+        <div className="flex items-center flex-wrap gap-2">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -202,13 +206,15 @@ function WeekOverview({ habits, logs, toggleLog, anchor, setAnchor }) {
   return (
     <Card accent={T.cy}>
       <SectionHeader icon={<Calendar size={14} />} title="Week Overview">
-        <div style={{ display: "flex", gap: 6 }}>
-          {["log", "chart"].map(t => (
-            <button key={t} onClick={() => setSubTab(t)} style={{
-              padding: "4px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer",
-              background: subTab === t ? T.cy : T.cd, color: subTab === t ? T.bg : T.su, transition: "all .15s",
-            }}>{t === "log" ? "Log Habits" : "Weekly Progress Chart"}</button>
-          ))}
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div className="hidden sm:flex items-center gap-1.5">
+            {["log", "chart"].map(t => (
+              <button key={t} onClick={() => setSubTab(t)} style={{
+                padding: "4px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer",
+                background: subTab === t ? T.cy : T.cd, color: subTab === t ? T.bg : T.su, transition: "all .15s",
+              }}>{t === "log" ? "Log Habits" : "Weekly Progress Chart"}</button>
+            ))}
+          </div>
           <div style={{ display: "flex", gap: 4 }}>
             <button onClick={() => setAnchor(a => addDays(a, -7))} style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 11 }}>‹</button>
             <button onClick={() => setAnchor(new Date())} style={{ padding: "0 8px", height: 24, borderRadius: 6, border: `1px solid ${T.br}`, background: T.cd, color: T.su, cursor: "pointer", fontSize: 10 }}>Week {Math.ceil(anchor.getDate() / 7)}</button>
@@ -217,8 +223,9 @@ function WeekOverview({ habits, logs, toggleLog, anchor, setAnchor }) {
         </div>
       </SectionHeader>
 
-      {subTab === "log" ? (
-        <div style={{ overflowX: "auto" }}>
+      {/* Desktop Log Habits Table (hidden on mobile) */}
+      {subTab === "log" && (
+        <div className="hidden sm:block" style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
             <thead>
               <tr style={{ borderBottom: `1px solid ${T.bs}` }}>
@@ -312,28 +319,28 @@ function WeekOverview({ habits, logs, toggleLog, anchor, setAnchor }) {
             </tbody>
           </table>
         </div>
-      ) : (
-        // Weekly progress chart
-        <div style={{ padding: "8px 0" }}>
-          {weekDates.map(date => {
-            const key = getDateKey(date);
-            const isToday = key === todayKey;
-            const pct = calcDayProgress(logs, habits, key);
-            return (
-              <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
-                <span style={{ fontSize: 11, color: isToday ? T.cy : T.su, width: 28, textAlign: "right", fontWeight: isToday ? 700 : 400 }}>
-                  {WEEK_DAYS[getDowIdx(date)]}
-                </span>
-                <span style={{ fontSize: 10, color: isToday ? T.cy : T.dm, width: 80 }}>
-                  {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                </span>
-                <ProgressBar pct={pct} color={isToday ? T.cy : pct === 100 ? T.gn : T.pu} height={8} />
-                <span style={{ fontSize: 11, color: pct === 100 ? T.gn : T.su, width: 32, textAlign: "right", fontWeight: 600 }}>{pct}%</span>
-              </div>
-            );
-          })}
-        </div>
       )}
+
+      {/* Weekly progress chart (Always shown on mobile; shown on desktop when subTab === 'chart') */}
+      <div className={subTab === "chart" ? "block" : "block sm:hidden"} style={{ padding: "8px 0" }}>
+        {weekDates.map(date => {
+          const key = getDateKey(date);
+          const isToday = key === todayKey;
+          const pct = calcDayProgress(logs, habits, key);
+          return (
+            <div key={key} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+              <span style={{ fontSize: 11, color: isToday ? T.cy : T.su, width: 28, textAlign: "right", fontWeight: isToday ? 700 : 400 }}>
+                {WEEK_DAYS[getDowIdx(date)]}
+              </span>
+              <span style={{ fontSize: 10, color: isToday ? T.cy : T.dm, width: 80 }}>
+                {date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+              </span>
+              <ProgressBar pct={pct} color={isToday ? T.cy : pct === 100 ? T.gn : T.pu} height={8} />
+              <span style={{ fontSize: 11, color: pct === 100 ? T.gn : T.su, width: 32, textAlign: "right", fontWeight: 600 }}>{pct}%</span>
+            </div>
+          );
+        })}
+      </div>
     </Card>
   );
 }
@@ -376,7 +383,7 @@ function HabitList({ habits, onAdd, onDelete }) {
           border: "none", cursor: "pointer", background: T.cy, color: T.bg,
         }}>+ Add Habit</button>
       </SectionHeader>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         {habits.map(h => {
           const parts = (h.target || "").split(" | ");
           const tVal = parts[0]?.trim();
@@ -620,11 +627,11 @@ function StatCards({ logs, habits }) {
   ];
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 20 }}>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-5">
       {cards.map((c, i) => (
-        <div key={i} style={{ background: T.sf, border: `1px solid ${T.br}`, borderRadius: 12, padding: "16px 16px 14px", position: "relative", overflow: "hidden" }}>
+        <div key={i} style={{ background: T.sf, border: `1px solid ${T.br}`, borderRadius: 12, padding: "14px 14px 12px", position: "relative", overflow: "hidden" }}>
           <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${c.c}, transparent)` }} />
-          <div style={{ fontSize: 26, fontWeight: 800, color: c.c, lineHeight: 1, marginBottom: 4 }}>{c.v}</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: c.c, lineHeight: 1, marginBottom: 4 }}>{c.v}</div>
           <div style={{ fontSize: 11, fontWeight: 600, color: T.su }}>{c.l}</div>
           <div style={{ fontSize: 10, color: T.dm }}>{c.s}</div>
         </div>
@@ -646,13 +653,13 @@ function CountdownWidget() {
   const secs = Math.floor((diff % 60000) / 1000);
 
   return (
-    <div style={{ background: T.sf, border: `1px solid ${T.br}`, borderRadius: 12, padding: 16, marginBottom: 20, position: 'relative', overflow: 'hidden' }}>
+    <div style={{ background: T.sf, border: `1px solid ${T.br}`, borderRadius: 12, padding: 14, marginBottom: 16, position: 'relative', overflow: 'hidden' }}>
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: `linear-gradient(90deg, transparent, ${T.cy}, transparent)` }} />
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center", marginBottom: 10 }}>
+      <div className="grid grid-cols-4 gap-1.5 sm:gap-2 mb-2.5">
         {[{ v: days, l: "days" }, { v: hours, l: "hours" }, { v: mins, l: "mins" }, { v: secs, l: "secs" }].map(({ v, l }) => (
-          <div key={l} style={{ background: T.cd2, border: `1px solid ${T.br}`, borderRadius: 8, padding: "8px 12px", textAlign: "center", minWidth: 60 }}>
-            <div style={{ fontSize: 22, fontWeight: 800, color: T.tx, fontFamily: "monospace" }}>{String(v).padStart(2, "0")}</div>
-            <div style={{ fontSize: 9, color: T.dm, fontWeight: 600 }}>{l}</div>
+          <div key={l} style={{ background: T.cd2, border: `1px solid ${T.br}`, borderRadius: 8, padding: "8px 4px", textAlign: "center", minWidth: 0 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, color: T.tx, fontFamily: "monospace", lineHeight: 1.1 }}>{String(v).padStart(2, "0")}</div>
+            <div style={{ fontSize: 9, color: T.dm, fontWeight: 600, marginTop: 2 }}>{l}</div>
           </div>
         ))}
       </div>
@@ -849,30 +856,30 @@ export default function HabitTracker2() {
         title="Habit Tracker 2.0"
         subtitle={`${habits.length} active habits · Track. Measure. Improve.`}
         actions={
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5">
             <button 
               onClick={handleSendHabitReminder} 
               disabled={sendingHabitReminder}
-              className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1.5" 
-              style={{ background: 'rgba(79,195,247,0.15)', color: T.cy, border: `1px solid ${T.cy}40`, cursor: 'pointer' }}
+              className="btn-secondary text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 flex items-center gap-1.5 whitespace-nowrap cursor-pointer" 
+              style={{ background: 'rgba(79,195,247,0.15)', color: T.cy, border: `1px solid ${T.cy}40` }}
               title="Send daily habit fill reminder to sugan.nerd@gmail.com"
             >
               <Zap size={13} className={sendingHabitReminder ? 'animate-spin' : ''} />
               <span>{sendingHabitReminder ? 'Sending...' : 'Email Reminder'}</span>
             </button>
-            <button onClick={handleMarkAllToday} className="btn-primary text-xs px-3 py-1.5" style={{ background: T.gn, color: T.bg }}>
+            <button onClick={handleMarkAllToday} className="btn-primary text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 whitespace-nowrap cursor-pointer" style={{ background: T.gn, color: T.bg }}>
               ✓ Mark All Today
             </button>
-            <button onClick={handleLoadTemplates} className="btn-secondary text-xs px-3 py-1.5" style={{ background: T.cy, color: T.bg }}>
+            <button onClick={handleLoadTemplates} className="btn-secondary text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 whitespace-nowrap cursor-pointer" style={{ background: T.cy, color: T.bg }}>
               ★ Load Templates
             </button>
-            <button onClick={handleReset} className="btn-secondary text-xs px-3 py-1.5">Reset</button>
+            <button onClick={handleReset} className="btn-secondary text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 whitespace-nowrap cursor-pointer">Reset</button>
           </div>
         }
       />
 
       {habitToast && (
-        <div className="px-8 pt-3">
+        <div className="px-4 sm:px-8 pt-3">
           <div className="px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 font-medium bg-[#4FC3F7]/15 border border-[#4FC3F7]/30 text-[#4FC3F7]">
             <Zap size={14} />
             <span>{habitToast}</span>
@@ -880,21 +887,23 @@ export default function HabitTracker2() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6">
         {/* Sub Navigation */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: `1px solid ${T.br}`, paddingBottom: 12 }}>
-          <div style={{ display: "flex", gap: 4 }}>
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#27272B] pb-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 max-w-full">
             {navItems.map(n => {
               const Icon = n.icon;
               return (
                 <button key={n.id} onClick={() => setActiveSection(n.id)} style={{
-                  padding: "6px 14px", borderRadius: 8, fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer",
+                  padding: "6px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600, border: "none", cursor: "pointer",
                   background: activeSection === n.id ? `${T.cy}20` : "transparent",
                   color: activeSection === n.id ? T.cy : T.su,
                   transition: "all .15s",
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0
                 }}>
                   <Icon size={12} />
                   <span>{n.label}</span>
@@ -903,40 +912,43 @@ export default function HabitTracker2() {
             })}
           </div>
           
-          <div style={{ fontSize: 11, color: T.su }}>
+          <div className="text-[11px] text-[#64748b]">
             {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 20, alignItems: "start" }}>
-          {/* Left sidebar */}
-          <div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+          {/* Left column on desktop / top on mobile */}
+          <div className="lg:col-span-4 xl:col-span-3 space-y-4">
             <CountdownWidget />
             {/* Quick today log */}
-            <Card accent={T.cy} style={{ marginBottom: 12 }}>
+            <Card accent={T.cy}>
               <div style={{ fontSize: 11, fontWeight: 700, color: T.su, marginBottom: 10, letterSpacing: "0.05em" }}>TODAY'S LOG</div>
-              {habits.map(h => {
-                const done = !!(logs[getTodayKey()] || {})[h.id];
-                return (
-                  <button key={h.id} onClick={() => toggleLog(getTodayKey(), h.id)} style={{
-                    width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, border: "none", cursor: "pointer", marginBottom: 4,
-                    background: done ? `${h.color}15` : "transparent",
-                    transition: "background .15s",
-                    textAlign: "left"
-                  }}>
-                    <CheckCell done={done} color={h.color} isToday />
-                    <span style={{ fontSize: 11, color: done ? h.color : T.su, fontWeight: done ? 600 : 400 }}>{h.name}</span>
-                  </button>
-                );
-              })}
+              {habits.length === 0 ? (
+                <p className="text-xs text-[#64748b] py-2">No habits configured yet.</p>
+              ) : (
+                habits.map(h => {
+                  const done = !!(logs[getTodayKey()] || {})[h.id];
+                  return (
+                    <button key={h.id} onClick={() => toggleLog(getTodayKey(), h.id)} style={{
+                      width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 8, border: "none", cursor: "pointer", marginBottom: 4,
+                      background: done ? `${h.color}15` : "transparent",
+                      transition: "background .15s",
+                      textAlign: "left"
+                    }}>
+                      <CheckCell done={done} color={h.color} isToday />
+                      <span style={{ fontSize: 11, color: done ? h.color : T.su, fontWeight: done ? 600 : 400 }}>{h.name}</span>
+                    </button>
+                  );
+                })
+              )}
             </Card>
           </div>
 
-          {/* Main content */}
-          <div>
+          {/* Main content column */}
+          <div className="lg:col-span-8 xl:col-span-9 space-y-5 sm:space-y-6">
             <StatCards logs={logs} habits={habits} />
             {show("week") && <WeekOverview habits={habits} logs={logs} toggleLog={toggleLog} anchor={anchor} setAnchor={setAnchor} />}
-            <div style={{ marginTop: 20 }} />
             {show("week") && <HabitList habits={habits} onAdd={addHabit} onDelete={deleteHabit} />}
             {show("month") && <FullMonthOverview habits={habits} logs={logs} toggleLog={toggleLog} />}
             {show("performance") && <MonthlyPerformance logs={logs} habits={habits} />}

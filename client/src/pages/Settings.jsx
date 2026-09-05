@@ -31,15 +31,32 @@ function Toggle({ value, onChange, disabled }) {
       type="button"
       onClick={() => !disabled && onChange && onChange(!value)}
       disabled={disabled}
-      className={`relative w-10 h-5 rounded-full transition-all duration-200 flex-shrink-0 ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
+      className={`relative inline-flex items-center h-6 w-11 rounded-full transition-all duration-200 focus:outline-none flex-shrink-0 cursor-pointer ${
+        disabled ? 'opacity-35 cursor-not-allowed' : 'hover:scale-105 active:scale-95'
+      }`}
       style={{
-        background: isChecked ? 'var(--color-cyan)' : '#27272B',
-        boxShadow: isChecked ? '0 0 8px rgba(79,195,247,0.4)' : undefined,
+        background: isChecked
+          ? 'linear-gradient(135deg, #4FC3F7 0%, #7E57C2 100%)'
+          : '#161619',
+        border: isChecked
+          ? '1px solid rgba(79,195,247,0.6)'
+          : '1px solid rgba(255,255,255,0.15)',
+        boxShadow: isChecked
+          ? '0 0 12px rgba(79,195,247,0.45)'
+          : 'inset 0 1px 2px rgba(0,0,0,0.5)',
       }}
     >
       <span
-        className="absolute top-0.5 w-4 h-4 rounded-full transition-all duration-200"
-        style={{ background: isChecked ? '#0D0D0F' : '#94a3b8', left: isChecked ? 22 : 2 }}
+        className="inline-block w-4.5 h-4.5 rounded-full transition-all duration-200 transform shadow-md"
+        style={{
+          transform: isChecked ? 'translateX(22px)' : 'translateX(2px)',
+          background: isChecked
+            ? 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%)'
+            : 'linear-gradient(180deg, #94a3b8 0%, #64748b 100%)',
+          boxShadow: isChecked
+            ? '0 2px 6px rgba(0,0,0,0.4), 0 0 4px rgba(79,195,247,0.6)'
+            : '0 1px 3px rgba(0,0,0,0.5)',
+        }}
       />
     </button>
   );
@@ -175,6 +192,16 @@ export default function Settings() {
   // Brevo email test state
   const [testEmailAddress, setTestEmailAddress] = useState(() => emailNotifs.targetEmail || 'sugan.nerd@gmail.com');
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [sendingChannel, setSendingChannel] = useState({});
+
+  const sendChannelTest = async (channelKey, handlerFn) => {
+    setSendingChannel((p) => ({ ...p, [channelKey]: true }));
+    try {
+      await handlerFn();
+    } finally {
+      setSendingChannel((p) => ({ ...p, [channelKey]: false }));
+    }
+  };
 
   const handleSendTestEmail = async () => {
     setSendingTestEmail(true);
@@ -183,10 +210,10 @@ export default function Settings() {
       const res = await store.apiPost('/api/email/send-test', {
         recipientEmail: recipient.trim()
       });
-      if (res.success) {
-        setToast({ msg: `Test email sent to ${recipient}! Check your inbox.`, type: 'success' });
+      if (res?.success) {
+        setToast({ msg: `Connection verified! Test email sent to ${recipient}`, type: 'success' });
       } else {
-        setToast({ msg: res.error || 'Failed to send test email', type: 'error' });
+        setToast({ msg: res?.error || 'Failed to send test email', type: 'error' });
       }
     } catch (err) {
       console.error('Test email error:', err);
@@ -200,8 +227,10 @@ export default function Settings() {
     const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-dummy-calendar', { recipientEmail: recipient });
-      if (res.success) {
-        setToast({ msg: `Calendar reminder email sent to ${recipient}!`, type: 'success' });
+      if (res?.success) {
+        setToast({ msg: `Calendar alert test email sent to ${recipient}!`, type: 'success' });
+      } else {
+        setToast({ msg: res?.error || 'Failed to send calendar test email', type: 'error' });
       }
     } catch (err) {
       setToast({ msg: 'Failed to send dummy calendar email', type: 'error' });
@@ -212,8 +241,10 @@ export default function Settings() {
     const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-dummy-task', { recipientEmail: recipient });
-      if (res.success) {
-        setToast({ msg: `Task reminder email sent to ${recipient}!`, type: 'success' });
+      if (res?.success) {
+        setToast({ msg: `Task deadline alert test email sent to ${recipient}!`, type: 'success' });
+      } else {
+        setToast({ msg: res?.error || 'Failed to send task test email', type: 'error' });
       }
     } catch (err) {
       setToast({ msg: 'Failed to send dummy task email', type: 'error' });
@@ -224,8 +255,10 @@ export default function Settings() {
     const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-habit-reminder', { recipientEmail: recipient });
-      if (res.success) {
-        setToast({ msg: `Habit tracker fill reminder email sent to ${recipient}!`, type: 'success' });
+      if (res?.success) {
+        setToast({ msg: `Habit fill reminder test email sent to ${recipient}!`, type: 'success' });
+      } else {
+        setToast({ msg: res?.error || 'Failed to send habit test email', type: 'error' });
       }
     } catch (err) {
       setToast({ msg: 'Failed to send habit reminder email', type: 'error' });
@@ -241,8 +274,10 @@ export default function Settings() {
         summary: 'Daily AI GitLytics Insights: 12 commits analyzed, 4 pull requests merged, 100% test coverage.',
         repos: [{ name: 'GitLytics', stars: 42, commits: 12 }]
       });
-      if (res.success) {
-        setToast({ msg: `AI Report email sent to ${recipient}!`, type: 'success' });
+      if (res?.success) {
+        setToast({ msg: `AI analytics report test email sent to ${recipient}!`, type: 'success' });
+      } else {
+        setToast({ msg: res?.error || 'Failed to send AI report test email', type: 'error' });
       }
     } catch (err) {
       setToast({ msg: 'Failed to send AI Report email', type: 'error' });
@@ -371,22 +406,15 @@ export default function Settings() {
       <TopBar
         title="Settings"
         subtitle="Manage your account and preferences"
-        actions={
-          activeSection !== 'profile' && activeSection !== 'email' ? (
-            <button className="btn-primary" onClick={handleSave}>
-              Save Changes
-            </button>
-          ) : null
-        }
       />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         {/* Enhanced Left Nav Sidebar */}
         <div
-          className="w-64 flex-shrink-0 p-4 space-y-1.5 overflow-y-auto bg-[#050507]"
-          style={{ borderRight: '1px solid #27272B' }}
+          className="w-full md:w-64 flex-shrink-0 p-3 md:p-4 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto bg-[#050507]"
+          style={{ borderRight: '1px solid #27272B', borderBottom: '1px solid #27272B' }}
         >
-          <div className="px-3 pt-1 pb-2">
+          <div className="hidden md:block px-3 pt-1 pb-2">
             <span className="text-[10px] uppercase font-bold tracking-wider text-[#94a3b8] block">
               Preferences
             </span>
@@ -438,7 +466,7 @@ export default function Settings() {
         </div>
 
         {/* Main content */}
-        <div className="flex-1 overflow-y-auto p-8">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-4xl w-full space-y-6">
 
             {/* ── PROFILE — read-only from GitHub ── */}
@@ -733,16 +761,19 @@ export default function Settings() {
             {/* ── EMAIL NOTIFICATIONS & CONTROLS ── */}
             {activeSection === 'email' && (
               <>
-                <div className="flex items-center justify-between mb-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                   <div>
-                    <h2 className="text-xl font-extrabold text-white tracking-tight mb-1.5">Email Notifications & Controls</h2>
+                    <h2 className="text-xl font-extrabold text-white tracking-tight mb-1">Email Notifications & Controls</h2>
                     <p className="text-xs text-[#94a3b8] leading-relaxed tracking-wide">
                       Configure transactional email preferences & schedule rules (Auto-saved on change)
                     </p>
                   </div>
-                  <span className="text-xs px-3.5 py-1.5 rounded-full bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30 font-mono font-bold tracking-wider shadow-sm">
-                    ⚡ Auto-save Active
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs px-3.5 py-1.5 rounded-full bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30 font-mono font-bold tracking-wider shadow-sm flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#A5D6A7] animate-pulse" />
+                      ⚡ Auto-save Active
+                    </span>
+                  </div>
                 </div>
 
                 {/* Notification Controls Center */}
@@ -751,9 +782,9 @@ export default function Settings() {
                   style={{ boxShadow: '0 0 0 1px #27272B' }}
                 >
                   {/* Master Switch */}
-                  <div className="flex items-center justify-between pb-6 border-b border-[#27272B]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#27272B]">
                     <div className="flex items-center gap-4">
-                      <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm">
+                      <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm flex-shrink-0">
                         <Bell size={20} />
                       </div>
                       <div className="space-y-0.5">
@@ -761,10 +792,27 @@ export default function Settings() {
                         <p className="text-xs text-[#cbd5e1] leading-relaxed font-normal">Global control to pause or enable all email dispatches across channels</p>
                       </div>
                     </div>
-                    <Toggle
-                      value={emailNotifs.masterEnabled}
-                      onChange={(val) => updateEmailNotifs('masterEnabled', val)}
-                    />
+                    <div className="flex items-center gap-3 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={handleSendTestEmail}
+                        disabled={sendingTestEmail}
+                        className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-1.5 font-semibold transition-all cursor-pointer"
+                        style={{
+                          background: 'rgba(79,195,247,0.12)',
+                          color: '#4FC3F7',
+                          border: '1px solid rgba(79,195,247,0.3)',
+                        }}
+                        title="Send connection verification email to test inbox"
+                      >
+                        {sendingTestEmail ? <Loader2 size={13} className="animate-spin" /> : <Send size={12} />}
+                        <span>{sendingTestEmail ? 'Sending...' : 'Test Connection'}</span>
+                      </button>
+                      <Toggle
+                        value={emailNotifs.masterEnabled}
+                        onChange={(val) => updateEmailNotifs('masterEnabled', val)}
+                      />
+                    </div>
                   </div>
 
                   {/* Channel Controls (2-column layout utilizing right side space) */}
@@ -773,13 +821,13 @@ export default function Settings() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Task Email Control */}
-                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#CE93D8]/10 text-[#CE93D8] flex-shrink-0">
+                      <div className={`flex flex-col justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] gap-4 transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#CE93D8]/40' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-start gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#CE93D8]/10 text-[#CE93D8] flex-shrink-0 mt-0.5">
                             <CheckSquare size={18} />
                           </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
+                          <div className="space-y-1 flex-1">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-sm font-bold text-white tracking-tight">Task & Kanban Alerts</span>
                               <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.tasksEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
                                 {emailNotifs.masterEnabled && emailNotifs.tasksEmail ? 'Active' : 'Disabled'}
@@ -788,21 +836,39 @@ export default function Settings() {
                             <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends email notifications on task assignments, due dates, or status updates</p>
                           </div>
                         </div>
-                        <Toggle
-                          value={emailNotifs.masterEnabled && emailNotifs.tasksEmail}
-                          disabled={!emailNotifs.masterEnabled}
-                          onChange={(val) => updateEmailNotifs('tasksEmail', val)}
-                        />
+                        <div className="flex items-center justify-between pt-2 border-t border-[#1e1e24]">
+                          <button
+                            type="button"
+                            onClick={() => sendChannelTest('task', handleSendDummyTask)}
+                            disabled={!emailNotifs.masterEnabled || !emailNotifs.tasksEmail || sendingChannel.task}
+                            className="text-[11px] py-1.5 px-3 rounded-xl flex items-center gap-1.5 transition-all font-semibold cursor-pointer"
+                            style={{
+                              background: 'rgba(206,147,216,0.1)',
+                              color: '#CE93D8',
+                              border: '1px solid rgba(206,147,216,0.25)',
+                              opacity: (!emailNotifs.masterEnabled || !emailNotifs.tasksEmail) ? 0.35 : 1,
+                              cursor: (!emailNotifs.masterEnabled || !emailNotifs.tasksEmail) ? 'not-allowed' : 'pointer'
+                            }}
+                          >
+                            {sendingChannel.task ? <Loader2 size={12} className="animate-spin" /> : <Send size={11} />}
+                            <span>{sendingChannel.task ? 'Sending Alert...' : 'Send Test Alert'}</span>
+                          </button>
+                          <Toggle
+                            value={emailNotifs.masterEnabled && emailNotifs.tasksEmail}
+                            disabled={!emailNotifs.masterEnabled}
+                            onChange={(val) => updateEmailNotifs('tasksEmail', val)}
+                          />
+                        </div>
                       </div>
 
                       {/* Calendar Email Control */}
-                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] flex-shrink-0">
+                      <div className={`flex flex-col justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] gap-4 transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/40' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-start gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] flex-shrink-0 mt-0.5">
                             <Calendar size={18} />
                           </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
+                          <div className="space-y-1 flex-1">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-sm font-bold text-white tracking-tight">Calendar Events Alerts</span>
                               <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.calendarEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
                                 {emailNotifs.masterEnabled && emailNotifs.calendarEmail ? 'Active' : 'Disabled'}
@@ -811,21 +877,39 @@ export default function Settings() {
                             <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends email reminders for manual and AI-scheduled calendar events</p>
                           </div>
                         </div>
-                        <Toggle
-                          value={emailNotifs.masterEnabled && emailNotifs.calendarEmail}
-                          disabled={!emailNotifs.masterEnabled}
-                          onChange={(val) => updateEmailNotifs('calendarEmail', val)}
-                        />
+                        <div className="flex items-center justify-between pt-2 border-t border-[#1e1e24]">
+                          <button
+                            type="button"
+                            onClick={() => sendChannelTest('calendar', handleSendDummyCalendar)}
+                            disabled={!emailNotifs.masterEnabled || !emailNotifs.calendarEmail || sendingChannel.calendar}
+                            className="text-[11px] py-1.5 px-3 rounded-xl flex items-center gap-1.5 transition-all font-semibold cursor-pointer"
+                            style={{
+                              background: 'rgba(79,195,247,0.1)',
+                              color: '#4FC3F7',
+                              border: '1px solid rgba(79,195,247,0.25)',
+                              opacity: (!emailNotifs.masterEnabled || !emailNotifs.calendarEmail) ? 0.35 : 1,
+                              cursor: (!emailNotifs.masterEnabled || !emailNotifs.calendarEmail) ? 'not-allowed' : 'pointer'
+                            }}
+                          >
+                            {sendingChannel.calendar ? <Loader2 size={12} className="animate-spin" /> : <Send size={11} />}
+                            <span>{sendingChannel.calendar ? 'Sending Alert...' : 'Send Test Alert'}</span>
+                          </button>
+                          <Toggle
+                            value={emailNotifs.masterEnabled && emailNotifs.calendarEmail}
+                            disabled={!emailNotifs.masterEnabled}
+                            onChange={(val) => updateEmailNotifs('calendarEmail', val)}
+                          />
+                        </div>
                       </div>
 
                       {/* AI Report Email Control */}
-                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#FFAB40]/10 text-[#FFAB40] flex-shrink-0">
+                      <div className={`flex flex-col justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] gap-4 transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#FFAB40]/40' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-start gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#FFAB40]/10 text-[#FFAB40] flex-shrink-0 mt-0.5">
                             <Bot size={18} />
                           </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
+                          <div className="space-y-1 flex-1">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-sm font-bold text-white tracking-tight">AI Insights & Reports</span>
                               <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.aiReportEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
                                 {emailNotifs.masterEnabled && emailNotifs.aiReportEmail ? 'Active' : 'Disabled'}
@@ -834,21 +918,39 @@ export default function Settings() {
                             <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends GitHub repository commit summaries and AI analytics reports</p>
                           </div>
                         </div>
-                        <Toggle
-                          value={emailNotifs.masterEnabled && emailNotifs.aiReportEmail}
-                          disabled={!emailNotifs.masterEnabled}
-                          onChange={(val) => updateEmailNotifs('aiReportEmail', val)}
-                        />
+                        <div className="flex items-center justify-between pt-2 border-t border-[#1e1e24]">
+                          <button
+                            type="button"
+                            onClick={() => sendChannelTest('ai', handleSendDummyAIReport)}
+                            disabled={!emailNotifs.masterEnabled || !emailNotifs.aiReportEmail || sendingChannel.ai}
+                            className="text-[11px] py-1.5 px-3 rounded-xl flex items-center gap-1.5 transition-all font-semibold cursor-pointer"
+                            style={{
+                              background: 'rgba(255,171,64,0.1)',
+                              color: '#FFAB40',
+                              border: '1px solid rgba(255,171,64,0.25)',
+                              opacity: (!emailNotifs.masterEnabled || !emailNotifs.aiReportEmail) ? 0.35 : 1,
+                              cursor: (!emailNotifs.masterEnabled || !emailNotifs.aiReportEmail) ? 'not-allowed' : 'pointer'
+                            }}
+                          >
+                            {sendingChannel.ai ? <Loader2 size={12} className="animate-spin" /> : <Send size={11} />}
+                            <span>{sendingChannel.ai ? 'Sending Report...' : 'Send Test Report'}</span>
+                          </button>
+                          <Toggle
+                            value={emailNotifs.masterEnabled && emailNotifs.aiReportEmail}
+                            disabled={!emailNotifs.masterEnabled}
+                            onChange={(val) => updateEmailNotifs('aiReportEmail', val)}
+                          />
+                        </div>
                       </div>
 
                       {/* Habit Reminder Control */}
-                      <div className={`flex items-center justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#4FC3F7]/30' : 'opacity-50 grayscale-[0.2]'}`}>
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#A5D6A7]/10 text-[#A5D6A7] flex-shrink-0">
+                      <div className={`flex flex-col justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] gap-4 transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#A5D6A7]/40' : 'opacity-50 grayscale-[0.2]'}`}>
+                        <div className="flex items-start gap-3.5">
+                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#A5D6A7]/10 text-[#A5D6A7] flex-shrink-0 mt-0.5">
                             <Zap size={18} />
                           </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
+                          <div className="space-y-1 flex-1">
+                            <div className="flex items-center justify-between gap-2">
                               <span className="text-sm font-bold text-white tracking-tight">Habit Fill Reminders</span>
                               <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.habitReminderEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
                                 {emailNotifs.masterEnabled && emailNotifs.habitReminderEmail ? 'Active' : 'Disabled'}
@@ -857,11 +959,29 @@ export default function Settings() {
                             <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends daily reminder emails to log and maintain active habit streaks</p>
                           </div>
                         </div>
-                        <Toggle
-                          value={emailNotifs.masterEnabled && emailNotifs.habitReminderEmail}
-                          disabled={!emailNotifs.masterEnabled}
-                          onChange={(val) => updateEmailNotifs('habitReminderEmail', val)}
-                        />
+                        <div className="flex items-center justify-between pt-2 border-t border-[#1e1e24]">
+                          <button
+                            type="button"
+                            onClick={() => sendChannelTest('habit', handleSendDummyHabit)}
+                            disabled={!emailNotifs.masterEnabled || !emailNotifs.habitReminderEmail || sendingChannel.habit}
+                            className="text-[11px] py-1.5 px-3 rounded-xl flex items-center gap-1.5 transition-all font-semibold cursor-pointer"
+                            style={{
+                              background: 'rgba(165,214,167,0.1)',
+                              color: '#A5D6A7',
+                              border: '1px solid rgba(165,214,167,0.25)',
+                              opacity: (!emailNotifs.masterEnabled || !emailNotifs.habitReminderEmail) ? 0.35 : 1,
+                              cursor: (!emailNotifs.masterEnabled || !emailNotifs.habitReminderEmail) ? 'not-allowed' : 'pointer'
+                            }}
+                          >
+                            {sendingChannel.habit ? <Loader2 size={12} className="animate-spin" /> : <Send size={11} />}
+                            <span>{sendingChannel.habit ? 'Sending Alert...' : 'Send Test Alert'}</span>
+                          </button>
+                          <Toggle
+                            value={emailNotifs.masterEnabled && emailNotifs.habitReminderEmail}
+                            disabled={!emailNotifs.masterEnabled}
+                            onChange={(val) => updateEmailNotifs('habitReminderEmail', val)}
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -870,7 +990,7 @@ export default function Settings() {
                 {/* Category-Specific Reminder Frequency & Timing Controls */}
                 <div className="card p-6 md:p-7 space-y-6" style={{ boxShadow: '0 0 0 1px #27272B' }}>
                   <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm">
+                    <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm flex-shrink-0">
                       <Clock size={20} />
                     </div>
                     <div className="space-y-0.5">
@@ -880,16 +1000,32 @@ export default function Settings() {
                   </div>
 
                   <div className="space-y-6 pt-1">
-                    {/* Target Email Input */}
+                    {/* Target Email Input with Instant Verification Button */}
                     <div className="space-y-2">
                       <label className="text-xs font-bold text-[#cbd5e1] uppercase tracking-wider block">Target Notification Email</label>
-                      <input
-                        type="email"
-                        value={emailNotifs.targetEmail || ''}
-                        onChange={(e) => updateEmailNotifs('targetEmail', e.target.value)}
-                        className="input text-sm font-medium w-full py-3 px-4 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
-                        placeholder="sugan.nerd@gmail.com"
-                      />
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        <input
+                          type="email"
+                          value={emailNotifs.targetEmail || ''}
+                          onChange={(e) => updateEmailNotifs('targetEmail', e.target.value)}
+                          className="input text-sm font-medium flex-1 py-3 px-4 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                          placeholder="sugan.nerd@gmail.com"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSendTestEmail}
+                          disabled={sendingTestEmail}
+                          className="btn-primary text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md"
+                          style={{
+                            background: 'linear-gradient(135deg, #4FC3F7 0%, #0288D1 100%)',
+                            color: '#000000',
+                            boxShadow: '0 0 16px rgba(79,195,247,0.35)'
+                          }}
+                        >
+                          {sendingTestEmail ? <Loader2 size={14} className="animate-spin" /> : <Send size={13} />}
+                          <span>{sendingTestEmail ? 'Sending Test...' : 'Send Verification Email'}</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -903,7 +1039,7 @@ export default function Settings() {
                         <select
                           value={emailNotifs.habitReminderFreq || '1_a_day'}
                           onChange={(e) => updateEmailNotifs('habitReminderFreq', e.target.value)}
-                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all cursor-pointer"
                         >
                           <option value="1_a_day">1 time a day (Daily Evening)</option>
                           <option value="2_a_day">2 times a day (Morning & Evening)</option>
@@ -923,7 +1059,7 @@ export default function Settings() {
                         <select
                           value={emailNotifs.taskReminderFreq || '1_day_before'}
                           onChange={(e) => updateEmailNotifs('taskReminderFreq', e.target.value)}
-                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all cursor-pointer"
                         >
                           <option value="same_day">On due date (Same day)</option>
                           <option value="1_day_before">1 day before due date</option>
@@ -944,7 +1080,7 @@ export default function Settings() {
                         <select
                           value={emailNotifs.calendarReminderTiming || '15_min'}
                           onChange={(e) => updateEmailNotifs('calendarReminderTiming', e.target.value)}
-                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all cursor-pointer"
                         >
                           <option value="at_time">At exact event start time</option>
                           <option value="15_min">15 minutes before</option>
@@ -966,7 +1102,7 @@ export default function Settings() {
                         <select
                           value={emailNotifs.aiReportFreq || 'daily'}
                           onChange={(e) => updateEmailNotifs('aiReportFreq', e.target.value)}
-                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
+                          className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all cursor-pointer"
                         >
                           <option value="daily">1 time a day (Daily summary)</option>
                           <option value="2_times_a_day">2 times a day</option>

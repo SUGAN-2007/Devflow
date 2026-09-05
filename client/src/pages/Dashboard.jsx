@@ -164,7 +164,6 @@ function CommitHeatmap({ grid }) {
   );
 }
 
-
 // ---------- Toast ----------
 function Toast({ message, onClose }) {
   return (
@@ -186,9 +185,7 @@ export default function Dashboard() {
   const [tokenMissing, setTokenMissing] = useState(false);
   const [toast, setToast] = useState(null);
   const [aiSummary, setAiSummary] = useState(() => store.getAiSummary());
-  const [aiLoading, setAiLoading] = useState(false);
 
-  // ---- Real tasks from the Tasks page (via shared store) ----
   const [tasks, setTasks] = useState(() => store.getTasks());
   
   const getInitialHabits = () => {
@@ -218,13 +215,11 @@ export default function Dashboard() {
   const [habitsList, setHabitsList] = useState(getInitialHabits);
   const [habitLogs, setHabitLogs] = useState(getInitialLogs);
 
-  // ---- Quick-add task on dashboard ----
   const [showAddTask, setShowAddTask] = useState(false);
   const [newTaskLabel, setNewTaskLabel] = useState('');
-
+  const [newTaskColId, setNewTaskColId] = useState('todo');
   const [sessionCompletedIds, setSessionCompletedIds] = useState(new Set());
 
-  // Listen for store updates from other tabs/pages
   useEffect(() => {
     const onStorage = (e) => {
       setTasks(store.getTasks());
@@ -242,7 +237,6 @@ export default function Dashboard() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  // Fetch tasks and habits from DB on mount
   useEffect(() => {
     store.apiGet('/api/tasks', () => store.getTasks())
       .then((data) => {
@@ -268,7 +262,6 @@ export default function Dashboard() {
     }).catch((err) => console.warn('Failed to load habits in Dashboard:', err.message));
   }, []);
 
-  // ---- Auth token helper ----
   const getProviderToken = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     const token = session?.provider_token || localStorage.getItem('provider_token') || '';
@@ -278,7 +271,6 @@ export default function Dashboard() {
     return token;
   }, []);
 
-  // ---- Fetch GitHub dashboard stats ----
   const fetchDashboardData = useCallback(async () => {
     try {
       setLoading(true);
@@ -296,7 +288,6 @@ export default function Dashboard() {
     }
   }, [getProviderToken]);
 
-  // ---- Fetch commit heatmap ----
   const fetchHeatmap = useCallback(async () => {
     try {
       setHeatmapLoading(true);
@@ -318,16 +309,22 @@ export default function Dashboard() {
     fetchHeatmap();
   }, [fetchDashboardData, fetchHeatmap]);
 
-  // ---- Task helpers ----
-  const allTasks = tasks;
-  const checklistTasks = tasks.filter((t) => t.colId === 'todo' || t.colId === 'in-progress' || !t.colId || sessionCompletedIds.has(t.id));
+  const inProgressTasks = tasks.filter((t) => t.colId === 'in-progress' && !sessionCompletedIds.has(t.id));
+  const todoTasks = tasks.filter((t) => (t.colId === 'todo' || !t.colId) && !sessionCompletedIds.has(t.id));
+  const sessionDoneTasks = tasks.filter((t) => t.colId === 'done' && sessionCompletedIds.has(t.id));
+
+  // Active tasks for home dashboard (To Do + Progress + completed in today's checklist)
+  const activeTasksList = [...inProgressTasks, ...todoTasks, ...sessionDoneTasks];
+  const activeTaskCount = activeTasksList.length;
+  const completedTodayCount = sessionDoneTasks.length;
+  const activeDonePct = activeTaskCount > 0 ? `${Math.round((completedTodayCount / activeTaskCount) * 100)}%` : '0%';
 
   const toggleTask = (id) => {
     let movedTask = null;
     const updated = tasks.map((t) => {
       if (t.id === id) {
-        const nextCol = t.colId === 'done' ? 'todo' : 'done';
-        movedTask = { ...t, colId: nextCol };
+        const nextCol = t.colId === 'done' ? (t.previousColId || 'todo') : 'done';
+        movedTask = { ...t, colId: nextCol, previousColId: t.colId };
         return movedTask;
       }
       return t;
@@ -354,15 +351,16 @@ export default function Dashboard() {
   const addQuickTask = () => {
     if (!newTaskLabel.trim()) return;
     const newTask = {
-      id: `t${Date.now()}`,
+      id: `t${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       title: newTaskLabel.trim(),
       priority: 'medium',
       tags: [],
       assignee: 'JD',
-      colId: 'todo',
+      colId: newTaskColId || 'todo',
       createdAt: new Date().toISOString()
     };
-    const updated = [...tasks, newTask];
+    const currentTasks = store.getTasks().map((t) => ({ ...t, colId: t.colId || t.col_id || 'todo' }));
+    const updated = [...currentTasks, newTask];
     store.setTasks(updated);
     setTasks(updated);
     setNewTaskLabel('');
@@ -372,7 +370,6 @@ export default function Dashboard() {
     store.apiPost('/api/tasks', newTask).catch((err) => console.warn('Failed to save quick task:', err.message));
   };
 
-  // ---- Habit helpers (matching Today's Log) ----
   const getTodayKey = () => new Date().toISOString().split("T")[0];
 
   const toggleHabitToday = async (habitId) => {
@@ -398,14 +395,19 @@ export default function Dashboard() {
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
-  // ---- Derived stats ----
-  const checkedToday = tasks.filter((t) => t.colId === 'done').length;
-  const totalTaskCount = allTasks.length;
-
   const stats = [
     { label: 'Commits Today', value: dbData?.stats?.commitsToday ?? '—', change: `+${dbData?.stats?.commitsToday ?? 0}`, color: 'var(--color-accent-cyan)' },
     { label: 'Open PRs', value: dbData?.stats?.openPRs ?? '—', change: `+${dbData?.stats?.openPRs ?? 0}`, color: 'var(--color-accent-purple)' },
-    { label: 'Tasks Done', value: `${checkedToday}/${totalTaskCount}`, change: totalTaskCount > 0 ? `${Math.round((checkedToday / totalTaskCount) * 100)}%` : '0%', color: 'var(--color-accent-green)' },
+    {
+      label: 'Tasks Status',
+      value: `${completedTodayCount}/${activeTaskCount}`,
+      change: activeDonePct,
+      color: 'var(--color-accent-green)',
+      breakdown: {
+        todo: todoTasks.length,
+        inProgress: inProgressTasks.length,
+      }
+    },
     { label: 'Total Repos', value: dbData?.stats?.totalRepos ?? '—', change: 'Live', color: 'var(--color-accent-orange)' },
   ];
 
@@ -426,7 +428,7 @@ export default function Dashboard() {
         }
       />
 
-      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
         {tokenMissing && (
           <div className="card text-center py-10 border border-[#FFAB40]/20 bg-[#FFAB40]/5 rounded-xl">
             <p className="text-sm font-semibold text-white mb-2">GitHub integration token missing</p>
@@ -437,7 +439,7 @@ export default function Dashboard() {
         {!tokenMissing && (
           <>
             {/* Stat Cards */}
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {stats.map((s, idx) => (
                 <div key={s.label} className="card relative overflow-hidden"
                   style={{
@@ -453,14 +455,27 @@ export default function Dashboard() {
                     </span>
                   </div>
                   <p className="text-2xl font-bold text-white tracking-tight">{s.value}</p>
+                  {s.breakdown && (
+                    <div className="flex items-center gap-2 mt-1.5 text-[10px] text-[#94a3b8]">
+                      <span className="flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#94a3b8]" />
+                        {s.breakdown.todo} To Do
+                      </span>
+                      <span>·</span>
+                      <span className="flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-cyan)]" />
+                        {s.breakdown.inProgress} Progress
+                      </span>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
 
             {/* Main grid */}
-            <div className="grid grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
               {/* Left 2 cols */}
-              <div className="col-span-2 space-y-4">
+              <div className="col-span-1 lg:col-span-2 space-y-4">
                 {/* AI Summary Banner */}
                 <div className="card relative overflow-hidden"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
@@ -504,43 +519,92 @@ export default function Dashboard() {
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Today's Checklist</h3>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs" style={{ color: '#64748b' }}>{checkedToday}/{totalTaskCount}</span>
+                      <span className="text-xs" style={{ color: '#64748b' }}>{completedTodayCount}/{activeTaskCount}</span>
                       <a href="/tasks" className="text-[10px] flex items-center gap-0.5 hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
                         <ExternalLink size={9} /> Manage
                       </a>
                     </div>
                   </div>
 
-                  <div className="space-y-2.5 max-h-[180px] overflow-y-auto pr-1">
-                    {checklistTasks.slice(0, 8).map((t) => {
-                      const isDone = t.colId === 'done';
-                      return (
-                        <button key={t.id} onClick={() => toggleTask(t.id)}
-                          className="flex items-center gap-2.5 w-full text-left group">
-                          {isDone
-                            ? <CheckCircle2 size={15} style={{ color: 'var(--color-accent-green)' }} />
-                            : <Circle size={15} style={{ color: '#475569' }} className="group-hover:text-slate-300 transition-colors" />}
-                          <span className={`text-xs flex-1 transition-all ${isDone ? 'line-through' : ''}`}
-                            style={{ color: isDone ? '#475569' : '#cbd5e1' }}>
-                            {t.title}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {inProgressTasks.length === 0 && todoTasks.length === 0 && sessionDoneTasks.length === 0 ? (
+                    activeTaskCount > 0 ? (
+                      <p className="text-xs text-center py-4 font-medium" style={{ color: 'var(--color-accent-green)' }}>All tasks completed! Great job.</p>
+                    ) : (
+                      <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No tasks yet. Add some from the Tasks page!</p>
+                    )
+                  ) : (
+                    <div className="space-y-3 max-h-[220px] overflow-y-auto pr-1">
+                      {/* In Progress Section */}
+                      {inProgressTasks.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 pb-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-cyan)]" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-cyan)]">In Progress ({inProgressTasks.length})</span>
+                          </div>
+                          {inProgressTasks.map((t) => (
+                            <button key={t.id} onClick={() => toggleTask(t.id)}
+                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.03] transition-all group">
+                              <Circle size={14} style={{ color: 'var(--color-accent-cyan)' }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
+                              <span className="text-xs flex-1 text-[#e2e8f0] font-medium">{t.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* To Do Section */}
+                      {todoTasks.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 pb-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#94a3b8]" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">To Do ({todoTasks.length})</span>
+                          </div>
+                          {todoTasks.map((t) => (
+                            <button key={t.id} onClick={() => toggleTask(t.id)}
+                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.03] transition-all group">
+                              <Circle size={14} style={{ color: '#64748b' }} className="group-hover:text-slate-300 transition-colors flex-shrink-0" />
+                              <span className="text-xs flex-1 text-[#cbd5e1]">{t.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Completed Section (checked in this session) */}
+                      {sessionDoneTasks.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 pb-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-green)]" />
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-green)]">Completed ({sessionDoneTasks.length})</span>
+                          </div>
+                          {sessionDoneTasks.map((t) => (
+                            <button key={t.id} onClick={() => toggleTask(t.id)}
+                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.03] transition-all group">
+                              <CheckCircle2 size={14} style={{ color: 'var(--color-accent-green)' }} className="flex-shrink-0" />
+                              <span className="text-xs flex-1 line-through text-[#64748b]">{t.title}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {showAddTask ? (
-                    <div className="mt-3 flex gap-2">
+                    <div className="mt-3 flex flex-col gap-2 p-2 rounded-xl bg-white/[0.02] border border-white/[0.06]">
                       <input className="input flex-1 text-xs py-1" placeholder="Task name..."
                         value={newTaskLabel} autoFocus
                         onChange={(e) => setNewTaskLabel(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter') addQuickTask(); if (e.key === 'Escape') setShowAddTask(false); }} />
-                      <button onClick={addQuickTask} className="btn-primary text-xs py-1 px-2">Add</button>
-                      <button onClick={() => setShowAddTask(false)} className="btn-secondary text-xs py-1 px-2"><X size={12} /></button>
+                      <div className="flex items-center gap-2">
+                        <select className="input text-[11px] py-1 flex-1" value={newTaskColId} onChange={(e) => setNewTaskColId(e.target.value)}>
+                          <option value="todo">To Do</option>
+                          <option value="in-progress">In Progress</option>
+                        </select>
+                        <button onClick={addQuickTask} className="btn-primary text-xs py-1 px-3">Add</button>
+                        <button onClick={() => setShowAddTask(false)} className="btn-secondary text-xs py-1 px-2"><X size={12} /></button>
+                      </div>
                     </div>
                   ) : (
                     <button onClick={() => setShowAddTask(true)}
-                      className="mt-3 flex items-center gap-1.5 text-xs transition-colors"
+                      className="mt-3 flex items-center gap-1.5 text-xs transition-colors hover:text-white"
                       style={{ color: '#475569' }}>
                       <Plus size={12} /> Add task
                     </button>
@@ -549,12 +613,12 @@ export default function Dashboard() {
                   <div className="mt-3">
                     <div className="progress-bar">
                       <div className="progress-fill transition-all duration-500"
-                        style={{ width: `${totalTaskCount > 0 ? (checkedToday / totalTaskCount) * 100 : 0}%`, background: 'var(--color-accent-green)' }} />
+                        style={{ width: `${activeTaskCount > 0 ? (completedTodayCount / activeTaskCount) * 100 : 0}%`, background: 'var(--color-accent-green)' }} />
                     </div>
                   </div>
                 </div>
 
-                {/* Habits Today — exact Today's Log layout */}
+                {/* Habits Today — exact Today's Log layout (no scroll) */}
                 <div className="card relative overflow-hidden"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-pink) 15%, transparent)' }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
@@ -572,7 +636,7 @@ export default function Dashboard() {
                   {habitsList.length === 0 ? (
                     <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No habits yet. Add some from the Habit Tracker!</p>
                   ) : (
-                    <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
+                    <div className="space-y-1.5">
                       {habitsList.map((h) => {
                         const todayKey = getTodayKey();
                         const isDone = !!(habitLogs[todayKey] || {})[h.id];

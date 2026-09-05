@@ -474,29 +474,24 @@ export default function Calendar() {
 
       {/* Notification Toast */}
       {toastMsg && (
-        <div className="px-8 pt-3">
+        <div className="px-4 sm:px-8 pt-3">
           <div 
             className="px-4 py-2.5 rounded-xl text-xs flex items-center justify-between font-medium transition-all"
             style={{
-              background: toastMsg.type === 'error' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.15)',
-              border: `1px solid ${toastMsg.type === 'error' ? 'rgba(239, 68, 68, 0.3)' : 'rgba(34, 197, 94, 0.3)'}`,
-              color: toastMsg.type === 'error' ? '#fca5a5' : '#86efac'
+              background: toastMsg.type === 'success' ? 'rgba(79,195,247,0.15)' : 'rgba(239,154,154,0.15)',
+              border: `1px solid ${toastMsg.type === 'success' ? '#4FC3F740' : '#EF9A9A40'}`,
+              color: toastMsg.type === 'success' ? '#4FC3F7' : '#EF9A9A',
             }}
           >
-            <div className="flex items-center gap-2">
-              <Sparkles size={14} />
-              <span>{toastMsg.text}</span>
-            </div>
-            <button onClick={() => setToastMsg(null)} className="hover:opacity-75">
-              <X size={13} />
-            </button>
+            <span>{toastMsg.text}</span>
+            <button onClick={() => setToastMsg(null)} className="ml-3 text-xs opacity-70 hover:opacity-100">✕</button>
           </div>
         </div>
       )}
 
-      {/* AI Scheduler Architect Banner */}
-      <div className="px-8 pt-4">
-        <div className="card relative overflow-hidden p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+      {/* AI Calendar Scheduler panel */}
+      <div className="px-4 sm:px-8 pt-4 sm:pt-6">
+        <div className="card relative overflow-hidden p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
           style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.4)' }}>
           <div className="absolute top-0 left-0 right-0 h-px"
             style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
@@ -546,10 +541,10 @@ export default function Calendar() {
       </div>
 
       {/* Main Calendar Section */}
-      <div className="flex-1 p-8 overflow-hidden flex flex-col min-h-0">
+      <div className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto flex flex-col min-h-0">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <h2 className="text-xl font-bold text-white">{MONTHS[month]} {year}</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-white">{MONTHS[month]} {year}</h2>
             <div className="flex items-center gap-1 ml-2">
               <button onClick={handlePrevMonth} className="btn-secondary p-1 h-7 w-7 flex items-center justify-center rounded-lg border border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.06] text-[#cbd5e1] cursor-pointer"><ChevronLeft size={14} /></button>
               <button onClick={handleNextMonth} className="btn-secondary p-1 h-7 w-7 flex items-center justify-center rounded-lg border border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.06] text-[#cbd5e1] cursor-pointer"><ChevronRight size={14} /></button>
@@ -564,8 +559,8 @@ export default function Calendar() {
         </div>
 
         {/* Days of Week Header + Calendar Grid wrapped with a border gradient */}
-        <div className="flex-1 flex flex-col min-h-0 p-[1px] rounded-xl" style={{ background: 'linear-gradient(135deg, var(--color-accent-cyan), rgba(39, 39, 43, 0.4), var(--color-accent-purple))' }}>
-          <div className="flex-1 flex flex-col min-h-0 relative rounded-[11px] overflow-hidden bg-[#000000]">
+        <div className="flex-1 flex flex-col min-h-[460px] p-[1px] rounded-xl overflow-x-auto" style={{ background: 'linear-gradient(135deg, var(--color-accent-cyan), rgba(39, 39, 43, 0.4), var(--color-accent-purple))' }}>
+          <div className="flex-1 flex flex-col min-h-0 min-w-[540px] lg:min-w-0 relative rounded-[11px] overflow-hidden bg-[#000000]">
             <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2, background: 'linear-gradient(90deg, transparent, var(--color-accent-cyan), transparent)', zIndex: 10 }} />
 
             {/* Days of Week Header */}

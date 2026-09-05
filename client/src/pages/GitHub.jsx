@@ -138,7 +138,7 @@ export default function GitHubAnalytics() {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-8 space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-6">
         {/* Error State */}
         {error && (
           <div className="card border border-[#EF9A9A]/20 bg-[#EF9A9A]/5 p-6 rounded-2xl flex flex-col items-center justify-center text-center max-w-2xl mx-auto">
@@ -164,7 +164,7 @@ export default function GitHubAnalytics() {
         {!loading && !error && (
           <>
             {/* Upper Stats grid */}
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {[
                 { label: 'Followers', value: profile?.followers || '0', color: 'var(--color-accent-cyan)', icon: User },
                 { label: 'Public Repositories', value: profile?.public_repos || '0', color: 'var(--color-accent-purple)', icon: FolderGit2 },
@@ -173,7 +173,7 @@ export default function GitHubAnalytics() {
               ].map((s) => {
                 const Icon = s.icon;
                 return (
-                  <div key={s.label} className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B', padding: '20px' }}>
+                  <div key={s.label} className="card relative overflow-hidden" style={{ boxShadow: '0 0 0 1px #27272B', padding: '16px sm:padding:20px' }}>
                     <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${s.color}, transparent)` }} />
                     <div className="flex justify-between items-start">
                       <div>
@@ -191,13 +191,13 @@ export default function GitHubAnalytics() {
 
             {/* Profile Overview Card */}
             {profile && (
-              <div className="card relative overflow-hidden flex items-center justify-between p-6 rounded-2xl" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
+              <div className="card relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 sm:p-6 rounded-2xl gap-4" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
                 <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
-                <div className="flex items-center gap-5">
-                  <img src={profile.avatar} alt="Avatar" className="w-16 h-16 rounded-2xl border border-white/[0.08] shadow-lg" />
+                <div className="flex items-center gap-4 sm:gap-5">
+                  <img src={profile.avatar} alt="Avatar" className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-white/[0.08] shadow-lg" />
                   <div>
                     <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold text-white leading-none">{profile.name || profile.username}</h2>
+                      <h2 className="text-base sm:text-lg font-bold text-white leading-none">{profile.name || profile.username}</h2>
                       <span className="text-xs text-[#64748b]">@{profile.username}</span>
                     </div>
                     <p className="text-xs text-[#94a3b8] mt-2 max-w-lg">{profile.bio || 'Developer dashboard active.'}</p>
@@ -207,7 +207,7 @@ export default function GitHubAnalytics() {
                   href={profile.profile_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border border-white/[0.06] bg-[#161619] text-[#cbd5e1] hover:bg-[#1C1C20] transition-colors"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border border-white/[0.06] bg-[#161619] text-[#cbd5e1] hover:bg-[#1C1C20] transition-colors self-stretch sm:self-auto justify-center"
                 >
                   <ExternalLink size={12} />
                   View GitHub Profile
@@ -216,9 +216,9 @@ export default function GitHubAnalytics() {
             )}
 
             {/* Core Analytics: Left Repo List, Right Commit Timeline */}
-            <div className="grid grid-cols-12 gap-6 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
               {/* Left Column: Repository selector */}
-              <div className="col-span-5 space-y-3.5">
+              <div className="col-span-1 lg:col-span-5 space-y-3.5">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748b] px-1">Your Repositories</h3>
                 <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
                   {repos.map((r) => {
@@ -261,7 +261,7 @@ export default function GitHubAnalytics() {
               </div>
 
               {/* Right Column: Active repository commit logs */}
-              <div className="col-span-7 space-y-3.5">
+              <div className="col-span-1 lg:col-span-7 space-y-3.5">
                 <div className="flex items-center justify-between px-1">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748b]">Commit History</h3>
                   {selectedRepo && (
@@ -269,7 +269,7 @@ export default function GitHubAnalytics() {
                   )}
                 </div>
 
-                <div className="card relative p-6 rounded-2xl" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
+                <div className="card relative p-4 sm:p-6 rounded-2xl" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
                   {commitsLoading ? (
                     <div className="flex flex-col items-center justify-center py-20 gap-2">
                       <RefreshCw size={18} className="animate-spin" style={{ color: 'var(--color-accent-cyan)' }} />

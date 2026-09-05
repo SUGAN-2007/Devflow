@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Plus, GripVertical, X, Check, Sparkles, RefreshCw, Trash2, Mic, Pause, LayoutList, Columns3 } from 'lucide-react';
+import { Plus, GripVertical, X, Check, Sparkles, RefreshCw, Trash2, Mic, Pause, LayoutList, Columns3, CheckCircle2, Circle } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { store } from '../store';
 
@@ -76,23 +76,55 @@ function buildDateGroups(columns) {
   return Object.values(groups);
 }
 
-function TaskCard({ task, fromCol, columns, onMove, onDelete }) {
+function TaskCard({ task, fromCol, columns, onMove, onDelete, onDragStart, onDragEnd, isDragging }) {
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const p = priorityConfig[task.priority] || priorityConfig.medium;
+  const isDone = fromCol === 'done' || task.colId === 'done';
 
   return (
     <>
       <div
-        className="card p-3.5 space-y-2 cursor-pointer transition-all rounded-xl border border-[#27272B] hover:border-slate-600 group relative"
+        draggable={true}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('text/plain', task.id);
+          e.dataTransfer.effectAllowed = 'move';
+          if (onDragStart) onDragStart(task.id, fromCol);
+        }}
+        onDragEnd={() => {
+          if (onDragEnd) onDragEnd();
+        }}
+        className={`card p-3 space-y-2 cursor-grab active:cursor-grabbing transition-all rounded-xl border group relative select-none ${
+          isDragging ? 'opacity-40 scale-95 border-dashed border-cyan-400 bg-cyan-950/20' : 'border-[#27272B] hover:border-slate-600'
+        }`}
         style={{ background: '#0e0e10', boxShadow: '0 4px 12px rgba(0,0,0,0.3)' }}
         onClick={() => setShowOptionsModal(true)}
       >
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-xs text-white leading-relaxed font-medium flex-1">{task.title}</p>
+        <div className="flex items-start gap-2.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              const nextCol = isDone ? (task.previousColId || 'todo') : 'done';
+              onMove(task.id, fromCol, nextCol);
+            }}
+            className="mt-0.5 flex-shrink-0 cursor-pointer text-[#475569] hover:text-emerald-400 transition-colors"
+            title={isDone ? 'Mark as to-do' : 'Mark as complete'}
+          >
+            {isDone ? (
+              <CheckCircle2 size={16} style={{ color: 'var(--color-accent-green)' }} />
+            ) : (
+              <Circle size={16} className="hover:scale-110 transition-transform" />
+            )}
+          </button>
+
+          <p className={`text-xs leading-relaxed font-medium flex-1 transition-all ${isDone ? 'line-through text-[#64748b]' : 'text-white'}`}>
+            {task.title}
+          </p>
+
           <GripVertical size={13} className="text-[#334155] group-hover:text-[#64748b] transition-colors flex-shrink-0 mt-0.5" />
         </div>
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center justify-between pt-0.5 pl-6">
           <span className="badge text-[10px]" style={{ background: p.bg, color: p.color }}>
             {p.label}
           </span>
@@ -103,7 +135,7 @@ function TaskCard({ task, fromCol, columns, onMove, onDelete }) {
         </div>
 
         {task.createdAt && (
-          <p className="text-[10px] font-mono mt-1" style={{ color: '#475569' }}>
+          <p className="text-[10px] font-mono pl-6" style={{ color: '#475569' }}>
             {formatDateTime(task.createdAt)}
           </p>
         )}
@@ -270,6 +302,9 @@ export default function Tasks() {
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', priority: 'medium', colId: 'todo' });
   const [viewMode, setViewMode] = useState('kanban'); // 'kanban' | 'date'
+  const [draggingTaskId, setDraggingTaskId] = useState(null);
+  const [dragSourceColId, setDragSourceColId] = useState(null);
+  const [dragOverColId, setDragOverColId] = useState(null);
 
   // AI Prompt states
   const [aiPrompt, setAiPrompt] = useState('');
@@ -537,8 +572,8 @@ export default function Tasks() {
       />
 
       {/* Premium AI Task Architect panel */}
-      <div className="px-8 pt-6">
-        <div className="card relative overflow-hidden p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+      <div className="px-4 sm:px-8 pt-4 sm:pt-6">
+        <div className="card relative overflow-hidden p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
           style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.4)' }}>
           <div className="absolute top-0 left-0 right-0 h-px"
             style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
@@ -715,36 +750,87 @@ export default function Tasks() {
           )}
         </div>
       ) : (
-        <div className="flex-1 overflow-hidden p-8">
-          <div className="grid grid-cols-3 gap-4 h-full">
-            {filteredColumns.map((col) => (
-              <div key={col.id} className="flex flex-col overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-3 rounded-t-xl"
-                  style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderBottom: 'none' }}>
-                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: col.color }} />
-                  <span className="text-sm font-semibold text-white">{col.label}</span>
-                  <span className="ml-auto badge" style={{ background: `color-mix(in srgb, ${col.color} 15%, transparent)`, color: col.color }}>{col.tasks.length}</span>
+        <div className="flex-1 overflow-y-auto md:overflow-hidden p-4 sm:p-6 lg:p-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-auto md:h-full">
+            {filteredColumns.map((col) => {
+              const isOver = dragOverColId === col.id;
+              return (
+                <div key={col.id} className="flex flex-col overflow-hidden">
+                  <div className="flex items-center gap-2 px-4 py-3 rounded-t-xl"
+                    style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderBottom: 'none' }}>
+                    <div className="w-2.5 h-2.5 rounded-full" style={{ background: col.color }} />
+                    <span className="text-sm font-semibold text-white">{col.label}</span>
+                    <span className="ml-auto badge" style={{ background: `color-mix(in srgb, ${col.color} 15%, transparent)`, color: col.color }}>{col.tasks.length}</span>
+                  </div>
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverColId !== col.id) setDragOverColId(col.id);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget)) {
+                        setDragOverColId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOverColId(null);
+                      const taskId = e.dataTransfer.getData('text/plain') || draggingTaskId;
+                      if (taskId) {
+                        const sourceCol = dragSourceColId || (store.getTasks().find((t) => t.id === taskId)?.colId || 'todo');
+                        if (sourceCol !== col.id) {
+                          moveTask(taskId, sourceCol, col.id);
+                        }
+                      }
+                      setDraggingTaskId(null);
+                      setDragSourceColId(null);
+                    }}
+                    className={`flex-1 overflow-y-auto p-3 space-y-2 rounded-b-xl transition-all ${
+                      isOver ? 'ring-2 ring-inset' : ''
+                    }`}
+                    style={{
+                      background: isOver ? `color-mix(in srgb, ${col.color} 8%, #000000)` : '#000000',
+                      border: `1px solid ${isOver ? col.color : 'var(--color-border)'}`,
+                      borderTop: `2px solid ${col.color}`,
+                      minHeight: 0
+                    }}
+                  >
+                    {col.tasks.map((task) => (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        fromCol={col.id}
+                        columns={columns}
+                        onMove={moveTask}
+                        onDelete={deleteTask}
+                        isDragging={draggingTaskId === task.id}
+                        onDragStart={(tId, fCol) => {
+                          setDraggingTaskId(tId);
+                          setDragSourceColId(fCol);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingTaskId(null);
+                          setDragSourceColId(null);
+                          setDragOverColId(null);
+                        }}
+                      />
+                    ))}
+                    {addingTo === col.id
+                      ? <AddTaskForm colId={col.id} onAdd={addTask} onCancel={() => setAddingTo(null)} />
+                      : (
+                        <button onClick={() => setAddingTo(col.id)}
+                          className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs transition-all cursor-pointer"
+                          style={{ color: '#475569' }}
+                          onMouseEnter={(e) => { e.currentTarget.style.color = col.color; e.currentTarget.style.background = `color-mix(in srgb, ${col.color} 8%, transparent)`; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; e.currentTarget.style.background = ''; }}>
+                          <Plus size={12} />Add task
+                        </button>
+                      )}
+                  </div>
                 </div>
-                <div className="flex-1 overflow-y-auto p-3 space-y-2 rounded-b-xl"
-                  style={{ background: '#000000', border: '1px solid var(--color-border)', borderTop: `2px solid ${col.color}`, minHeight: 0 }}>
-                  {col.tasks.map((task) => (
-                    <TaskCard key={task.id} task={task} fromCol={col.id} columns={columns}
-                      onMove={moveTask} onDelete={deleteTask} />
-                  ))}
-                  {addingTo === col.id
-                    ? <AddTaskForm colId={col.id} onAdd={addTask} onCancel={() => setAddingTo(null)} />
-                    : (
-                      <button onClick={() => setAddingTo(col.id)}
-                        className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs transition-all cursor-pointer"
-                        style={{ color: '#475569' }}
-                        onMouseEnter={(e) => { e.currentTarget.style.color = col.color; e.currentTarget.style.background = `color-mix(in srgb, ${col.color} 8%, transparent)`; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.color = '#475569'; e.currentTarget.style.background = ''; }}>
-                        <Plus size={12} />Add task
-                      </button>
-                    )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

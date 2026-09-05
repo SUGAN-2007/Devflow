@@ -5,6 +5,9 @@ import { API_BASE_URL } from './config';
 function resolveUrl(url) {
   if (!url) return url;
   if (url.startsWith('/')) {
+    if (API_BASE_URL.endsWith('/api') && url.startsWith('/api')) {
+      return `${API_BASE_URL.slice(0, -4)}${url}`;
+    }
     return `${API_BASE_URL}${url}`;
   }
   return url.replace('http://localhost:5000', API_BASE_URL);
