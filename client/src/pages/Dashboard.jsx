@@ -246,7 +246,11 @@ export default function Dashboard() {
       store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null)
     ]);
 
-    const resolvedTasks = Array.isArray(tasksData) && tasksData.length > 0 ? tasksData : store.getTasks();
+    const rawTasks = Array.isArray(tasksData) && tasksData.length > 0 ? tasksData : store.getTasks();
+    const resolvedTasks = (Array.isArray(rawTasks) ? rawTasks : []).map((t) => {
+      const colId = t.colId || t.col_id || 'todo';
+      return { ...t, colId, col_id: colId };
+    });
     const resolvedHabits = Array.isArray(habitsData) && habitsData.length > 0 ? habitsData : getInitialHabits();
     const resolvedLogs = settingsData?.habit_logs || getInitialLogs();
     const resolvedAiSummary = reportRes?.report?.content || settingsData?.ai_summary || store.getAiSummary() || '';
@@ -269,7 +273,11 @@ export default function Dashboard() {
 
   const dbData = dashboardData?.dbData || null;
   const heatmapGrid = dashboardData?.heatmapGrid || [];
-  const tasks = dashboardData?.tasks || store.getTasks();
+  const rawTasks = dashboardData?.tasks || store.getTasks();
+  const tasks = (Array.isArray(rawTasks) ? rawTasks : []).map((t) => {
+    const colId = t.colId || t.col_id || 'todo';
+    return { ...t, colId, col_id: colId };
+  });
   const habitsList = dashboardData?.habitsList || getInitialHabits();
   const habitLogs = dashboardData?.habitLogs || getInitialLogs();
   const aiSummary = dashboardData?.aiSummary || store.getAiSummary();
@@ -277,9 +285,13 @@ export default function Dashboard() {
   useEffect(() => {
     const onStorage = (e) => {
       if (!e || e.key === 'devflow_tasks' || e.key === 'gl_habits2' || e.key === 'gl_logs2' || e.key === 'devflow_ai_summary') {
+        const storedTasks = store.getTasks().map((t) => {
+          const colId = t.colId || t.col_id || 'todo';
+          return { ...t, colId, col_id: colId };
+        });
         mutate((prev) => ({
           ...prev,
-          tasks: store.getTasks(),
+          tasks: storedTasks,
           habitsList: getInitialHabits(),
           habitLogs: getInitialLogs(),
           aiSummary: store.getAiSummary()
@@ -291,12 +303,12 @@ export default function Dashboard() {
   }, [mutate]);
 
   const inProgressTasks = tasks.filter((t) => t.colId === 'in-progress' && !sessionCompletedIds.has(t.id));
-  const todoTasks = tasks.filter((t) => (t.colId === 'todo' || !t.colId) && !sessionCompletedIds.has(t.id));
+  const todoTasks = tasks.filter((t) => t.colId === 'todo' && !sessionCompletedIds.has(t.id));
   const sessionDoneTasks = tasks.filter((t) => t.colId === 'done' && sessionCompletedIds.has(t.id));
 
-  // Active tasks for home dashboard (To Do + Progress + completed in today's checklist)
+  // Active tasks for home dashboard (In Progress + To Do + completed in this session)
   const activeTasksList = [...inProgressTasks, ...todoTasks, ...sessionDoneTasks];
-  const activeTaskCount = activeTasksList.length;
+  const activeTaskCount = inProgressTasks.length + todoTasks.length + sessionDoneTasks.length;
   const completedTodayCount = sessionDoneTasks.length;
   const activeDonePct = activeTaskCount > 0 ? `${Math.round((completedTodayCount / activeTaskCount) * 100)}%` : '0%';
 
@@ -305,7 +317,7 @@ export default function Dashboard() {
     const updated = tasks.map((t) => {
       if (t.id === id) {
         const nextCol = t.colId === 'done' ? (t.previousColId || 'todo') : 'done';
-        movedTask = { ...t, colId: nextCol, previousColId: t.colId };
+        movedTask = { ...t, colId: nextCol, col_id: nextCol, previousColId: t.colId };
         return movedTask;
       }
       return t;
@@ -322,7 +334,7 @@ export default function Dashboard() {
     });
 
     store.setTasks(updated);
-    setTasks(updated);
+    mutate((prev) => ({ ...prev, tasks: updated }), false);
 
     if (movedTask) {
       store.apiPut(`/api/tasks/${id}`, movedTask).catch((err) => console.warn('Failed to update task:', err.message));
@@ -501,7 +513,9 @@ export default function Dashboard() {
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Today's Checklist</h3>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs" style={{ color: '#64748b' }}>{completedTodayCount}/{activeTaskCount}</span>
+                      <span className="text-xs font-medium" style={{ color: '#64748b' }}>
+                        {inProgressTasks.length + todoTasks.length} active
+                      </span>
                       <a href="/tasks" className="text-[10px] flex items-center gap-0.5 hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
                         <ExternalLink size={9} /> Manage
                       </a>
@@ -509,24 +523,27 @@ export default function Dashboard() {
                   </div>
 
                   {inProgressTasks.length === 0 && todoTasks.length === 0 && sessionDoneTasks.length === 0 ? (
-                    activeTaskCount > 0 ? (
-                      <p className="text-xs text-center py-4 font-medium" style={{ color: 'var(--color-accent-green)' }}>All tasks completed! Great job.</p>
-                    ) : (
-                      <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No tasks yet. Add some from the Tasks page!</p>
-                    )
+                    <p className="text-xs text-center py-4" style={{ color: '#475569' }}>No tasks in To Do or In Progress. Add some from the Tasks page!</p>
                   ) : (
-                    <div className="space-y-3 max-h-[220px] overflow-y-auto pr-1">
+                    <div className="space-y-3.5 max-h-[240px] overflow-y-auto pr-1">
                       {/* In Progress Section */}
                       {inProgressTasks.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 pb-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-cyan)]" />
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-cyan)]">In Progress ({inProgressTasks.length})</span>
+                        <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.02] border border-white/[0.04]">
+                          <div className="flex items-center justify-between pb-1 border-b border-white/[0.03]">
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#CE93D8' }} />
+                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#CE93D8' }}>
+                                In Progress
+                              </span>
+                            </div>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(206, 147, 216, 0.15)', color: '#CE93D8' }}>
+                              {inProgressTasks.length}
+                            </span>
                           </div>
                           {inProgressTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
-                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.03] transition-all group">
-                              <Circle size={14} style={{ color: 'var(--color-accent-cyan)' }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
+                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.04] transition-all group">
+                              <Circle size={14} style={{ color: '#CE93D8' }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
                               <span className="text-xs flex-1 text-[#e2e8f0] font-medium">{t.title}</span>
                             </button>
                           ))}
@@ -535,15 +552,22 @@ export default function Dashboard() {
 
                       {/* To Do Section */}
                       {todoTasks.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 pb-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#94a3b8]" />
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[#94a3b8]">To Do ({todoTasks.length})</span>
+                        <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.02] border border-white/[0.04]">
+                          <div className="flex items-center justify-between pb-1 border-b border-white/[0.03]">
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#CE93D8' }} />
+                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#CE93D8' }}>
+                                To Do
+                              </span>
+                            </div>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(206, 147, 216, 0.15)', color: '#CE93D8' }}>
+                              {todoTasks.length}
+                            </span>
                           </div>
                           {todoTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
-                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.03] transition-all group">
-                              <Circle size={14} style={{ color: '#64748b' }} className="group-hover:text-slate-300 transition-colors flex-shrink-0" />
+                              className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.04] transition-all group">
+                              <Circle size={14} style={{ color: '#64748b' }} className="group-hover:text-[#CE93D8] transition-colors flex-shrink-0" />
                               <span className="text-xs flex-1 text-[#cbd5e1]">{t.title}</span>
                             </button>
                           ))}
@@ -552,10 +576,12 @@ export default function Dashboard() {
 
                       {/* Completed Section (checked in this session) */}
                       {sessionDoneTasks.length > 0 && (
-                        <div className="space-y-1">
+                        <div className="space-y-1 pt-1 border-t border-white/[0.04]">
                           <div className="flex items-center gap-1.5 pb-1">
                             <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-green)]" />
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-green)]">Completed ({sessionDoneTasks.length})</span>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-green)]">
+                              Completed ({sessionDoneTasks.length})
+                            </span>
                           </div>
                           {sessionDoneTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
