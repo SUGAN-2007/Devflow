@@ -378,6 +378,8 @@ export default function Settings() {
   const handleAccentChange = (newAccent) => {
     setSelectedAccent(newAccent);
     localStorage.setItem('devflow_accent', newAccent);
+    window.dispatchEvent(new Event('devflow_theme_change'));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'devflow_accent' }));
     applyThemeSettings({ theme, accent: newAccent, fontSize, reduceMotion });
     invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme, accent: newAccent, fontSize, reduceMotion }).catch(() => {});

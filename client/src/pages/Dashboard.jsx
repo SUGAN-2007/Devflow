@@ -6,6 +6,7 @@ import { store } from '../store';
 import TopBar from '../components/TopBar';
 import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
+import { useAccent } from '../hooks/useAccent';
 import SyncIndicator from '../components/SyncIndicator';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
@@ -26,9 +27,8 @@ function CommitHeatmap({ grid }) {
   const [hoveredCell, setHoveredCell] = useState(null);
   const [hoveredBar, setHoveredBar] = useState(null);
 
-  // Read active appearance accent from settings/localStorage
-  const rawAccent = typeof window !== 'undefined' ? (localStorage.getItem('devflow_accent') || '#A5D6A7') : '#A5D6A7';
-  const accent = (rawAccent.includes('gradient') || !rawAccent) ? '#A5D6A7' : rawAccent;
+  // Read active appearance accent from reactive hook
+  const { solidAccent: accent } = useAccent();
 
   // Guarantee a full 52-week (364 days) dataset so heatmap spans properly
   const fullGrid = useMemo(() => {
@@ -597,6 +597,8 @@ export default function Dashboard() {
     return () => window.removeEventListener('storage', onStorage);
   }, [mutate]);
 
+  const { accent, solidAccent, isGradient } = useAccent();
+
   const inProgressTasks = tasks.filter((t) => t.colId === 'in-progress' && !sessionCompletedIds.has(t.id));
   const todoTasks = tasks.filter((t) => t.colId === 'todo' && !sessionCompletedIds.has(t.id));
   const sessionDoneTasks = tasks.filter((t) => t.colId === 'done' && sessionCompletedIds.has(t.id));
@@ -684,19 +686,19 @@ export default function Dashboard() {
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
   const stats = [
-    { label: 'Commits Today', value: dbData?.stats?.commitsToday ?? '—', change: `+${dbData?.stats?.commitsToday ?? 0}`, color: 'var(--color-accent-cyan)' },
-    { label: 'Open PRs', value: dbData?.stats?.openPRs ?? '—', change: `+${dbData?.stats?.openPRs ?? 0}`, color: 'var(--color-accent-purple)' },
+    { label: 'Commits Today', value: dbData?.stats?.commitsToday ?? '—', change: `+${dbData?.stats?.commitsToday ?? 0}`, color: solidAccent },
+    { label: 'Open PRs', value: dbData?.stats?.openPRs ?? '—', change: `+${dbData?.stats?.openPRs ?? 0}`, color: solidAccent },
     {
       label: 'Tasks Status',
       value: `${completedTodayCount}/${activeTaskCount}`,
       change: activeDonePct,
-      color: 'var(--color-accent-green)',
+      color: solidAccent,
       breakdown: {
         todo: todoTasks.length,
         inProgress: inProgressTasks.length,
       }
     },
-    { label: 'Total Repos', value: dbData?.stats?.totalRepos ?? '—', change: 'Live', color: 'var(--color-accent-orange)' },
+    { label: 'Total Repos', value: dbData?.stats?.totalRepos ?? '—', change: 'Live', color: solidAccent },
   ];
 
   return (
@@ -732,14 +734,14 @@ export default function Dashboard() {
               {stats.map((s, idx) => (
                 <div key={s.label} className="card relative overflow-hidden"
                   style={{
-                    boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${s.color} 20%, transparent)`,
+                    boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${solidAccent} 20%, transparent)`,
                     animationDelay: `${idx * 60}ms`,
                   }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: `linear-gradient(90deg, transparent, ${s.color}, transparent)` }} />
+                    style={{ background: isGradient ? accent : `linear-gradient(90deg, transparent, ${solidAccent}, transparent)` }} />
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs" style={{ color: '#64748b' }}>{s.label}</span>
-                    <span className="badge" style={{ background: `color-mix(in srgb, ${s.color} 10%, transparent)`, color: s.color, border: `1px solid color-mix(in srgb, ${s.color} 20%, transparent)` }}>
+                    <span className="badge" style={{ background: `color-mix(in srgb, ${solidAccent} 10%, transparent)`, color: solidAccent, border: `1px solid color-mix(in srgb, ${solidAccent} 20%, transparent)` }}>
                       {s.change}
                     </span>
                   </div>
@@ -752,7 +754,7 @@ export default function Dashboard() {
                       </span>
                       <span>·</span>
                       <span className="flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent-cyan)]" />
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ background: solidAccent }} />
                         {s.breakdown.inProgress} Progress
                       </span>
                     </div>
@@ -768,21 +770,21 @@ export default function Dashboard() {
                 {/* AI Summary Banner */}
                 <div className="card relative overflow-hidden p-4 sm:p-5 rounded-2xl"
                   style={{
-                    background: 'linear-gradient(135deg, rgba(206,147,216,0.03) 0%, #161619 100%)',
-                    boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 25%, transparent)'
+                    background: 'linear-gradient(135deg, rgba(255,255,255,0.02) 0%, #161619 100%)',
+                    boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${solidAccent} 25%, transparent)`
                   }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
+                    style={{ background: isGradient ? accent : `linear-gradient(90deg, transparent, ${solidAccent}, transparent)` }} />
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2.5">
                       <div className="w-7 h-7 rounded-lg flex items-center justify-center"
-                        style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 15%, transparent)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
-                        <Sparkles size={14} style={{ color: 'var(--color-accent-purple)' }} />
+                        style={{ background: `color-mix(in srgb, ${solidAccent} 15%, transparent)`, border: `1px solid color-mix(in srgb, ${solidAccent} 25%, transparent)` }}>
+                        <Sparkles size={14} style={{ color: solidAccent }} />
                       </div>
                       <h3 className="text-sm font-semibold text-white tracking-tight">Daily AI Insight</h3>
                     </div>
                     <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full"
-                      style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 10%, transparent)', color: 'var(--color-accent-purple)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 20%, transparent)' }}>
+                      style={{ background: `color-mix(in srgb, ${solidAccent} 10%, transparent)`, color: solidAccent, border: `1px solid color-mix(in srgb, ${solidAccent} 20%, transparent)` }}>
                       Summary
                     </span>
                   </div>
@@ -791,14 +793,14 @@ export default function Dashboard() {
                   </p>
                 </div>
 
-                {/* Commit Heatmap — real data, GitHub-style Emerald Theme */}
+                {/* Commit Heatmap */}
                 <div className="card relative overflow-hidden p-4 sm:p-5 rounded-2xl"
                   style={{
                     background: '#161619',
-                    boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(255,255,255,0.04)'
+                    boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${solidAccent} 15%, transparent)`
                   }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent)' }} />
+                    style={{ background: isGradient ? accent : `linear-gradient(90deg, transparent, ${solidAccent}, transparent)` }} />
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-[10px] font-semibold uppercase tracking-widest text-[#64748b]">Contribution Activity</span>
                     {updating && <RefreshCw size={11} className="text-[#94a3b8] animate-spin" />}
@@ -811,16 +813,16 @@ export default function Dashboard() {
               <div className="col-span-1 space-y-4">
                 {/* Today's Checklist */}
                 <div className="card relative overflow-hidden"
-                  style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${accent} 20%, transparent)` }}>
+                  style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${solidAccent} 20%, transparent)` }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+                    style={{ background: isGradient ? accent : `linear-gradient(90deg, transparent, ${solidAccent}, transparent)` }} />
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Today's Checklist</h3>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-medium" style={{ color: '#64748b' }}>
                         {inProgressTasks.length + todoTasks.length} active
                       </span>
-                      <a href="/tasks" className="text-[10px] flex items-center gap-0.5 hover:text-[#4FC3F7] transition-colors" style={{ color: '#475569' }}>
+                      <a href="/tasks" className="text-[10px] flex items-center gap-0.5 transition-colors hover:opacity-80" style={{ color: solidAccent }}>
                         <ExternalLink size={9} /> Manage
                       </a>
                     </div>
@@ -835,19 +837,19 @@ export default function Dashboard() {
                         <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.02] border border-white/[0.04]">
                           <div className="flex items-center justify-between pb-1 border-b border-white/[0.03]">
                             <div className="flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
-                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: accent }}>
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: solidAccent }} />
+                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: solidAccent }}>
                                 In Progress
                               </span>
                             </div>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: `color-mix(in srgb, ${accent} 15%, transparent)`, color: accent, borderColor: `color-mix(in srgb, ${accent} 30%, transparent)` }}>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: `color-mix(in srgb, ${solidAccent} 15%, transparent)`, color: solidAccent, borderColor: `color-mix(in srgb, ${solidAccent} 30%, transparent)` }}>
                               {inProgressTasks.length}
                             </span>
                           </div>
                           {inProgressTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
                               className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.04] transition-all group">
-                              <Circle size={14} style={{ color: accent }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
+                              <Circle size={14} style={{ color: solidAccent }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
                               <span className="text-xs flex-1 text-[#e2e8f0] font-medium">{t.title}</span>
                             </button>
                           ))}
@@ -859,19 +861,19 @@ export default function Dashboard() {
                         <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.02] border border-white/[0.04]">
                           <div className="flex items-center justify-between pb-1 border-b border-white/[0.03]">
                             <div className="flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
-                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: accent }}>
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: solidAccent }} />
+                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: solidAccent }}>
                                 To Do
                               </span>
                             </div>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: `color-mix(in srgb, ${accent} 15%, transparent)`, color: accent, borderColor: `color-mix(in srgb, ${accent} 30%, transparent)` }}>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: `color-mix(in srgb, ${solidAccent} 15%, transparent)`, color: solidAccent, borderColor: `color-mix(in srgb, ${solidAccent} 30%, transparent)` }}>
                               {todoTasks.length}
                             </span>
                           </div>
                           {todoTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
                               className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.04] transition-all group">
-                              <Circle size={14} style={{ color: '#64748b' }} className="group-hover:text-white transition-colors flex-shrink-0" />
+                              <Circle size={14} style={{ color: solidAccent }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
                               <span className="text-xs flex-1 text-[#cbd5e1]">{t.title}</span>
                             </button>
                           ))}
@@ -916,8 +918,8 @@ export default function Dashboard() {
                     </div>
                   ) : (
                     <button onClick={() => setShowAddTask(true)}
-                      className="mt-3 flex items-center gap-1.5 text-xs transition-colors hover:text-white"
-                      style={{ color: '#475569' }}>
+                      className="mt-3 flex items-center gap-1.5 text-xs transition-colors hover:text-white cursor-pointer"
+                      style={{ color: '#64748b' }}>
                       <Plus size={12} /> Add task
                     </button>
                   )}
@@ -925,7 +927,7 @@ export default function Dashboard() {
                   <div className="mt-3">
                     <div className="progress-bar">
                       <div className="progress-fill transition-all duration-500"
-                        style={{ width: `${activeTaskCount > 0 ? (completedTodayCount / activeTaskCount) * 100 : 0}%`, background: accent }} />
+                        style={{ width: `${activeTaskCount > 0 ? (completedTodayCount / activeTaskCount) * 100 : 0}%`, background: isGradient ? accent : solidAccent }} />
                     </div>
                   </div>
                 </div>

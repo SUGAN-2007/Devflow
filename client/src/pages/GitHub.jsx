@@ -185,7 +185,7 @@ export default function GitHubAnalytics() {
             {/* Profile Overview Card */}
             {profile && (
               <div className="card relative overflow-hidden flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 sm:p-6 rounded-2xl gap-4" style={{ boxShadow: '0 0 0 1px #27272B', background: 'rgba(22, 22, 25, 0.5)' }}>
-                <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }} />
+                <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-cyan), transparent)' }} />
                 <div className="flex items-center gap-4 sm:gap-5">
                   <img src={profile.avatar} alt="Avatar" className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-white/[0.08] shadow-lg" />
                   <div>

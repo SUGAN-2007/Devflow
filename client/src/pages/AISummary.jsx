@@ -7,6 +7,7 @@ import { store } from '../store';
 import OpenRouterKeyModal from '../components/OpenRouterKeyModal';
 import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
+import { useAccent } from '../hooks/useAccent';
 import SyncIndicator from '../components/SyncIndicator';
 
 function TrendIcon({ trend }) {
@@ -280,8 +281,8 @@ export default function AISummary() {
     }
   ];
 
-  const rawAccent = typeof window !== 'undefined' ? (localStorage.getItem('devflow_accent') || '#FFFFFF') : '#FFFFFF';
-  const accent = (rawAccent.includes('gradient') || !rawAccent) ? '#CE93D8' : rawAccent;
+  const { accent, solidAccent, isGradient } = useAccent();
+  const isLightAccent = solidAccent === '#FFFFFF' || solidAccent === '#A5D6A7' || solidAccent === '#4FC3F7' || solidAccent === '#FFAB40';
 
   return (
     <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
@@ -292,13 +293,21 @@ export default function AISummary() {
             className="btn-primary flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-lg transition-all cursor-pointer"
             onClick={handleRegenerate}
             disabled={generating || tokenMissing}
+            style={{
+              background: isGradient ? accent : solidAccent,
+              color: isLightAccent ? '#000000' : '#ffffff',
+              boxShadow: `0 0 16px color-mix(in srgb, ${solidAccent} 35%, transparent)`,
+              border: 'none'
+            }}
           >
             {generating ? (
-              <RefreshCw size={14} className="animate-spin" />
+              <RefreshCw size={14} className="animate-spin flex-shrink-0" style={{ color: isLightAccent ? '#000000' : '#ffffff' }} />
             ) : (
-              <Sparkles size={14} />
+              <Sparkles size={14} className="flex-shrink-0" style={{ color: isLightAccent ? '#000000' : '#ffffff' }} />
             )}
-            <span>{generating ? 'Analyzing...' : aiSummary ? 'Regenerate' : 'Generate'}</span>
+            <span style={{ color: isLightAccent ? '#000000' : '#ffffff' }}>
+              {generating ? 'Analyzing...' : aiSummary ? 'Regenerate' : 'Generate'}
+            </span>
           </button>
         }
       />
@@ -336,19 +345,19 @@ export default function AISummary() {
           {/* Daily Productivity Score Card */}
           <div className="card col-span-1 relative overflow-hidden rounded-2xl flex flex-col items-center justify-center p-6 text-center" 
             style={{ 
-              boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${accent} 25%, transparent)`,
+              boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${solidAccent} 25%, transparent)`,
               background: 'linear-gradient(180deg, #111115 0%, #0c0c0e 100%)'
             }}>
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
-            <div className="absolute -top-12 -left-12 w-36 h-36 rounded-full pointer-events-none" style={{ background: `radial-gradient(circle, color-mix(in srgb, ${accent} 15%, transparent) 0%, transparent 70%)` }} />
+            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: isGradient ? accent : `linear-gradient(90deg, transparent, ${solidAccent}, transparent)` }} />
+            <div className="absolute -top-12 -left-12 w-36 h-36 rounded-full pointer-events-none" style={{ background: `radial-gradient(circle, color-mix(in srgb, ${solidAccent} 15%, transparent) 0%, transparent 70%)` }} />
 
             {/* Circular Progress Meter */}
             <div className="relative mb-3 flex items-center justify-center w-36 h-36">
               <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90 transform overflow-visible">
                 <defs>
                   <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor={`color-mix(in srgb, ${accent} 50%, #ffffff)`} />
-                    <stop offset="100%" stopColor={accent} />
+                    <stop offset="0%" stopColor={`color-mix(in srgb, ${solidAccent} 50%, #ffffff)`} />
+                    <stop offset="100%" stopColor={solidAccent} />
                   </linearGradient>
                 </defs>
                 {/* Background Ring */}
@@ -373,7 +382,7 @@ export default function AISummary() {
                   fill="none"
                   className="transition-all duration-1000 ease-out"
                   style={{
-                    filter: `drop-shadow(0 0 8px color-mix(in srgb, ${accent} 65%, transparent))`,
+                    filter: `drop-shadow(0 0 8px color-mix(in srgb, ${solidAccent} 65%, transparent))`,
                   }}
                 />
               </svg>
@@ -388,7 +397,7 @@ export default function AISummary() {
             <h3 className="text-sm font-semibold text-white tracking-wide mb-0.5">Productivity Score</h3>
             <p className="text-xs text-[#64748b] mb-3">Dynamic daily performance</p>
 
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold" style={{ background: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent, border: `1px solid color-mix(in srgb, ${accent} 25%, transparent)` }}>
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold" style={{ background: `color-mix(in srgb, ${solidAccent} 12%, transparent)`, color: solidAccent, border: `1px solid color-mix(in srgb, ${solidAccent} 25%, transparent)` }}>
               <Activity size={12} />
               <span>{scoreTrend}</span>
             </div>
