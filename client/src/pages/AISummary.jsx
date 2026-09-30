@@ -280,20 +280,23 @@ export default function AISummary() {
     }
   ];
 
+  const rawAccent = typeof window !== 'undefined' ? (localStorage.getItem('devflow_accent') || '#FFFFFF') : '#FFFFFF';
+  const accent = (rawAccent.includes('gradient') || !rawAccent) ? '#CE93D8' : rawAccent;
+
   return (
     <div className="flex flex-col h-full bg-[#000000] text-[#e2e8f0]">
       <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar title="AI Summary" subtitle="Intelligent insights powered by your activity data"
         actions={
           <button
-            className="btn-primary flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-lg transition-all"
+            className="btn-primary flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-lg transition-all cursor-pointer"
             onClick={handleRegenerate}
             disabled={generating || tokenMissing}
           >
             {generating ? (
-              <RefreshCw size={14} className="animate-spin text-white" />
+              <RefreshCw size={14} className="animate-spin" />
             ) : (
-              <Sparkles size={14} className="text-white" />
+              <Sparkles size={14} />
             )}
             <span>{generating ? 'Analyzing...' : aiSummary ? 'Regenerate' : 'Generate'}</span>
           </button>
@@ -333,20 +336,19 @@ export default function AISummary() {
           {/* Daily Productivity Score Card */}
           <div className="card col-span-1 relative overflow-hidden rounded-2xl flex flex-col items-center justify-center p-6 text-center" 
             style={{ 
-              boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-purple) 25%, transparent)',
+              boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${accent} 25%, transparent)`,
               background: 'linear-gradient(180deg, #111115 0%, #0c0c0e 100%)'
             }}>
-            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-purple), transparent)' }} />
-            <div className="absolute -top-12 -left-12 w-36 h-36 rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, color-mix(in srgb, var(--color-accent-purple) 15%, transparent) 0%, transparent 70%)' }} />
+            <div className="absolute top-0 left-0 right-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
+            <div className="absolute -top-12 -left-12 w-36 h-36 rounded-full pointer-events-none" style={{ background: `radial-gradient(circle, color-mix(in srgb, ${accent} 15%, transparent) 0%, transparent 70%)` }} />
 
             {/* Circular Progress Meter */}
             <div className="relative mb-3 flex items-center justify-center w-36 h-36">
               <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90 transform overflow-visible">
                 <defs>
                   <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="var(--color-accent-cyan, #4FC3F7)" />
-                    <stop offset="60%" stopColor="#8E24AA" />
-                    <stop offset="100%" stopColor="var(--color-accent-purple, #CE93D8)" />
+                    <stop offset="0%" stopColor={`color-mix(in srgb, ${accent} 50%, #ffffff)`} />
+                    <stop offset="100%" stopColor={accent} />
                   </linearGradient>
                 </defs>
                 {/* Background Ring */}
@@ -371,7 +373,7 @@ export default function AISummary() {
                   fill="none"
                   className="transition-all duration-1000 ease-out"
                   style={{
-                    filter: 'drop-shadow(0 0 6px rgba(206,147,216,0.5))',
+                    filter: `drop-shadow(0 0 8px color-mix(in srgb, ${accent} 65%, transparent))`,
                   }}
                 />
               </svg>
@@ -386,7 +388,7 @@ export default function AISummary() {
             <h3 className="text-sm font-semibold text-white tracking-wide mb-0.5">Productivity Score</h3>
             <p className="text-xs text-[#64748b] mb-3">Dynamic daily performance</p>
 
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold" style={{ background: 'color-mix(in srgb, var(--color-accent-purple) 12%, transparent)', color: 'var(--color-accent-purple)', border: '1px solid color-mix(in srgb, var(--color-accent-purple) 25%, transparent)' }}>
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold" style={{ background: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent, border: `1px solid color-mix(in srgb, ${accent} 25%, transparent)` }}>
               <Activity size={12} />
               <span>{scoreTrend}</span>
             </div>

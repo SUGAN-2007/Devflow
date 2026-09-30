@@ -811,9 +811,9 @@ export default function Dashboard() {
               <div className="col-span-1 space-y-4">
                 {/* Today's Checklist */}
                 <div className="card relative overflow-hidden"
-                  style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, var(--color-accent-green) 15%, transparent)' }}>
+                  style={{ boxShadow: `0 0 0 1px #27272B, inset 0 1px 0 0 color-mix(in srgb, ${accent} 20%, transparent)` }}>
                   <div className="absolute top-0 left-0 right-0 h-px"
-                    style={{ background: 'linear-gradient(90deg, transparent, var(--color-accent-green), transparent)' }} />
+                    style={{ background: `linear-gradient(90deg, transparent, ${accent}, transparent)` }} />
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-white">Today's Checklist</h3>
                     <div className="flex items-center gap-2">
@@ -835,19 +835,19 @@ export default function Dashboard() {
                         <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.02] border border-white/[0.04]">
                           <div className="flex items-center justify-between pb-1 border-b border-white/[0.03]">
                             <div className="flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#CE93D8' }} />
-                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#CE93D8' }}>
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
+                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: accent }}>
                                 In Progress
                               </span>
                             </div>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(206, 147, 216, 0.15)', color: '#CE93D8' }}>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: `color-mix(in srgb, ${accent} 15%, transparent)`, color: accent, borderColor: `color-mix(in srgb, ${accent} 30%, transparent)` }}>
                               {inProgressTasks.length}
                             </span>
                           </div>
                           {inProgressTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
                               className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.04] transition-all group">
-                              <Circle size={14} style={{ color: '#CE93D8' }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
+                              <Circle size={14} style={{ color: accent }} className="group-hover:scale-110 transition-transform flex-shrink-0" />
                               <span className="text-xs flex-1 text-[#e2e8f0] font-medium">{t.title}</span>
                             </button>
                           ))}
@@ -859,19 +859,19 @@ export default function Dashboard() {
                         <div className="space-y-1.5 p-2 rounded-xl bg-white/[0.02] border border-white/[0.04]">
                           <div className="flex items-center justify-between pb-1 border-b border-white/[0.03]">
                             <div className="flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: '#CE93D8' }} />
-                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#CE93D8' }}>
+                              <span className="w-1.5 h-1.5 rounded-full" style={{ background: accent }} />
+                              <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: accent }}>
                                 To Do
                               </span>
                             </div>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold" style={{ background: 'rgba(206, 147, 216, 0.15)', color: '#CE93D8' }}>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold border" style={{ background: `color-mix(in srgb, ${accent} 15%, transparent)`, color: accent, borderColor: `color-mix(in srgb, ${accent} 30%, transparent)` }}>
                               {todoTasks.length}
                             </span>
                           </div>
                           {todoTasks.map((t) => (
                             <button key={t.id} onClick={() => toggleTask(t.id)}
                               className="flex items-center gap-2.5 w-full text-left p-1.5 rounded-lg hover:bg-white/[0.04] transition-all group">
-                              <Circle size={14} style={{ color: '#64748b' }} className="group-hover:text-[#CE93D8] transition-colors flex-shrink-0" />
+                              <Circle size={14} style={{ color: '#64748b' }} className="group-hover:text-white transition-colors flex-shrink-0" />
                               <span className="text-xs flex-1 text-[#cbd5e1]">{t.title}</span>
                             </button>
                           ))}
@@ -925,7 +925,7 @@ export default function Dashboard() {
                   <div className="mt-3">
                     <div className="progress-bar">
                       <div className="progress-fill transition-all duration-500"
-                        style={{ width: `${activeTaskCount > 0 ? (completedTodayCount / activeTaskCount) * 100 : 0}%`, background: 'var(--color-accent-green)' }} />
+                        style={{ width: `${activeTaskCount > 0 ? (completedTodayCount / activeTaskCount) * 100 : 0}%`, background: accent }} />
                     </div>
                   </div>
                 </div>

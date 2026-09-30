@@ -332,10 +332,6 @@ export default function Settings() {
 
     if (settingsData.profile) {
       setGhProfile(settingsData.profile);
-      if (settingsData.profile.email) {
-        setEmailNotifs(prev => ({ ...prev, targetEmail: settingsData.profile.email }));
-        setTestEmailAddress(settingsData.profile.email);
-      }
     }
 
     const res = settingsData.settings;
@@ -363,13 +359,9 @@ export default function Settings() {
       applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
 
       if (res.email_notifications) {
-        setEmailNotifs(prev => ({
-          ...prev,
-          ...res.email_notifications,
-          targetEmail: settingsData.profile?.email || res.email_notifications.targetEmail || prev.targetEmail
-        }));
-        if (settingsData.profile?.email || res.email_notifications.targetEmail) {
-          setTestEmailAddress(settingsData.profile?.email || res.email_notifications.targetEmail);
+        setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
+        if (res.email_notifications.targetEmail) {
+          setTestEmailAddress(res.email_notifications.targetEmail);
         }
       }
     }
@@ -999,15 +991,15 @@ export default function Settings() {
                   </div>
 
                   <div className="space-y-6 pt-1">
-                    {/* Connected GitHub Email Badge Section */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-[#000000] border border-[#27272B] flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all hover:border-[#4FC3F7]/30">
+                    {/* GitHub Connected Notification Email Display */}
+                    <div className="p-4 rounded-2xl bg-[#000000] border border-[#27272B] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/20 flex-shrink-0 shadow-sm">
-                          <Mail size={18} />
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#161619] border border-[#27272B] text-white flex-shrink-0">
+                          <Mail size={18} className="text-[#4FC3F7]" />
                         </div>
                         <div className="min-w-0 space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-bold text-[#cbd5e1] uppercase tracking-wider">GitHub Connected Email</span>
+                            <span className="text-xs font-bold text-[#94a3b8] uppercase tracking-wider">Connected GitHub Email</span>
                             <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30">
                               <CheckCircle2 size={10} /> Synced from GitHub
                             </span>
@@ -1021,7 +1013,7 @@ export default function Settings() {
                         type="button"
                         onClick={handleSendTestEmail}
                         disabled={sendingTestEmail}
-                        className="btn-primary text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md self-start sm:self-auto"
+                        className="btn-primary text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md"
                         style={{
                           background: 'linear-gradient(135deg, #4FC3F7 0%, #0288D1 100%)',
                           color: '#000000',
