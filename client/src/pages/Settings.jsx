@@ -332,6 +332,10 @@ export default function Settings() {
 
     if (settingsData.profile) {
       setGhProfile(settingsData.profile);
+      if (settingsData.profile.email) {
+        setEmailNotifs(prev => ({ ...prev, targetEmail: settingsData.profile.email }));
+        setTestEmailAddress(settingsData.profile.email);
+      }
     }
 
     const res = settingsData.settings;
@@ -359,9 +363,13 @@ export default function Settings() {
       applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
 
       if (res.email_notifications) {
-        setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
-        if (res.email_notifications.targetEmail) {
-          setTestEmailAddress(res.email_notifications.targetEmail);
+        setEmailNotifs(prev => ({
+          ...prev,
+          ...res.email_notifications,
+          targetEmail: settingsData.profile?.email || res.email_notifications.targetEmail || prev.targetEmail
+        }));
+        if (settingsData.profile?.email || res.email_notifications.targetEmail) {
+          setTestEmailAddress(settingsData.profile?.email || res.email_notifications.targetEmail);
         }
       }
     }
@@ -589,7 +597,7 @@ export default function Settings() {
                   </p>
                 </div>
 
-                {/* Theme */}
+                {/* Accent Color */}
                 <div
                   className="card"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(206,147,216,0.15)' }}
@@ -598,47 +606,6 @@ export default function Settings() {
                     className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, #CE93D8, transparent)' }}
                   />
-                  <h3 className="text-sm font-semibold text-white mb-4">Theme</h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    {[
-                      { label: 'Dark', icon: Moon },
-                      { label: 'Light', icon: Sun },
-                    ].map(({ label, icon: Icon }) => {
-                      const active = theme === label.toLowerCase();
-                      return (
-                        <button
-                          key={label}
-                          onClick={() => handleThemeChange(label.toLowerCase())}
-                          className="flex items-center gap-3 p-4 rounded-xl transition-all animate-none"
-                          style={
-                            active
-                              ? { background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.3)' }
-                              : { background: 'rgba(255,255,255,0.02)', border: '1px solid #27272B' }
-                          }
-                        >
-                          <Icon size={16} style={{ color: active ? 'var(--color-cyan)' : '#94a3b8' }} />
-                          <span className="text-sm font-medium" style={{ color: active ? 'var(--color-cyan)' : '#94a3b8' }}>
-                            {label}
-                          </span>
-                          {active && (
-                            <div
-                              className="w-4 h-4 rounded-full flex items-center justify-center ml-auto"
-                              style={{ background: 'var(--color-cyan)' }}
-                            >
-                              <Check size={10} color="#0D0D0F" strokeWidth={3} />
-                            </div>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Accent Color */}
-                <div
-                  className="card"
-                  style={{ boxShadow: '0 0 0 1px #27272B' }}
-                >
                   <h3 className="text-sm font-semibold text-white mb-4">Accent Color</h3>
                   <div className="flex items-center gap-4">
                     {accentColors.map((c) => (
@@ -1032,32 +999,38 @@ export default function Settings() {
                   </div>
 
                   <div className="space-y-6 pt-1">
-                    {/* Target Email Input with Instant Verification Button */}
-                    <div className="space-y-2">
-                      <label className="text-xs font-bold text-[#cbd5e1] uppercase tracking-wider block">Target Notification Email</label>
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                        <input
-                          type="email"
-                          value={emailNotifs.targetEmail || ''}
-                          onChange={(e) => updateEmailNotifs('targetEmail', e.target.value)}
-                          className="input text-sm font-medium flex-1 py-3 px-4 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all"
-                          placeholder="sugan.nerd@gmail.com"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleSendTestEmail}
-                          disabled={sendingTestEmail}
-                          className="btn-primary text-xs py-3 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md"
-                          style={{
-                            background: 'linear-gradient(135deg, #4FC3F7 0%, #0288D1 100%)',
-                            color: '#000000',
-                            boxShadow: '0 0 16px rgba(79,195,247,0.35)'
-                          }}
-                        >
-                          {sendingTestEmail ? <Loader2 size={14} className="animate-spin" /> : <Send size={13} />}
-                          <span>{sendingTestEmail ? 'Sending Test...' : 'Send Verification Email'}</span>
-                        </button>
+                    {/* Connected GitHub Email Badge Section */}
+                    <div className="p-4 sm:p-5 rounded-2xl bg-[#000000] border border-[#27272B] flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all hover:border-[#4FC3F7]/30">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/20 flex-shrink-0 shadow-sm">
+                          <Mail size={18} />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-[#cbd5e1] uppercase tracking-wider">GitHub Connected Email</span>
+                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30">
+                              <CheckCircle2 size={10} /> Synced from GitHub
+                            </span>
+                          </div>
+                          <p className="text-sm font-semibold text-white truncate font-mono">
+                            {ghProfile?.email || emailNotifs.targetEmail || 'sugan.nerd@gmail.com'}
+                          </p>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={handleSendTestEmail}
+                        disabled={sendingTestEmail}
+                        className="btn-primary text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md self-start sm:self-auto"
+                        style={{
+                          background: 'linear-gradient(135deg, #4FC3F7 0%, #0288D1 100%)',
+                          color: '#000000',
+                          boxShadow: '0 0 16px rgba(79,195,247,0.35)'
+                        }}
+                      >
+                        {sendingTestEmail ? <Loader2 size={14} className="animate-spin" /> : <Send size={13} />}
+                        <span>{sendingTestEmail ? 'Sending Test...' : 'Send Verification Email'}</span>
+                      </button>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
