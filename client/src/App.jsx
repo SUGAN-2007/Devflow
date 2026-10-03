@@ -201,14 +201,10 @@ function RequireAuth() {
 
 export default function App() {
   useEffect(() => {
-    // 1. First, apply local settings instantly to prevent flash of style
-    const theme = localStorage.getItem('devflow_theme') || 'dark';
-    const accent = localStorage.getItem('devflow_accent') || '#FFFFFF';
-    const fontSize = localStorage.getItem('devflow_font_size') || 'medium';
-    const reduceMotion = localStorage.getItem('devflow_reduce_motion') === 'true';
-    applyThemeSettings({ theme, accent, fontSize, reduceMotion });
+    // 1. First, apply baseline defaults
+    applyThemeSettings({ theme: 'dark', accent: '#FFFFFF', fontSize: 'medium', reduceMotion: false });
 
-    // 2. Fetch remote settings if user is logged in
+    // 2. Fetch user settings from DB if user is logged in
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session) {
         try {
@@ -216,25 +212,19 @@ export default function App() {
             headers: { 'Authorization': `Bearer ${session.access_token}` }
           });
           if (res.data && res.data.user_id) {
-            const localTheme = localStorage.getItem('devflow_theme');
-            const localAccent = localStorage.getItem('devflow_accent');
-            const localFontSize = localStorage.getItem('devflow_font_size');
-            const localReduceMotion = localStorage.getItem('devflow_reduce_motion');
-
             const remoteSettings = {
-              theme: localTheme || res.data.theme || 'dark',
-              accent: localAccent || res.data.accent || '#FFFFFF',
-              fontSize: localFontSize || res.data.font_size || 'medium',
-              reduceMotion: localReduceMotion !== null ? localReduceMotion === 'true' : (res.data.reduce_motion === true)
+              theme: res.data.theme || 'dark',
+              accent: res.data.accent || '#FFFFFF',
+              fontSize: res.data.font_size || 'medium',
+              reduceMotion: res.data.reduce_motion === true
             };
-            localStorage.setItem('devflow_theme', remoteSettings.theme);
-            localStorage.setItem('devflow_accent', remoteSettings.accent);
-            localStorage.setItem('devflow_font_size', remoteSettings.fontSize);
-            localStorage.setItem('devflow_reduce_motion', String(remoteSettings.reduceMotion));
             applyThemeSettings(remoteSettings);
 
             if (res.data.openrouter_api_key) {
               store.setOpenRouterKey(res.data.openrouter_api_key);
+            }
+            if (res.data.ai_summary) {
+              store.setAiSummary(res.data.ai_summary);
             }
           }
         } catch (err) {

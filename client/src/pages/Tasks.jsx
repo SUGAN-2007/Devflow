@@ -299,7 +299,7 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
 
   const fetchTasksList = useCallback(async () => {
     const data = await store.apiGet('/api/tasks', () => store.getTasks());
-    return Array.isArray(data) && data.length > 0 ? data : store.getTasks();
+    return Array.isArray(data) ? data : store.getTasks();
   }, []);
 
   const { data: rawTasks, loading, updating, syncError, mutate } = useSWR(

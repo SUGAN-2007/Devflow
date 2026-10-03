@@ -46,7 +46,7 @@ export default function AISummary() {
   const cacheKey = getCacheKey(userId, 'ai_report_daily');
 
   const [generating, setGenerating] = useState(false);
-  const [chartType, setChartType] = useState(() => localStorage.getItem('devflow_trend_chart_type') || 'bar');
+  const [chartType, setChartType] = useState('bar');
   const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
   const [tokenMissing, setTokenMissing] = useState(false);
   const [openrouterKeyMissing, setOpenrouterKeyMissing] = useState(false);
@@ -54,7 +54,7 @@ export default function AISummary() {
 
   const getProviderToken = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
-    return session?.provider_token || localStorage.getItem('provider_token') || '';
+    return session?.provider_token || '';
   }, []);
 
   const fetchAiSummaryAll = useCallback(async () => {
@@ -110,18 +110,20 @@ export default function AISummary() {
 
   // Listen for real-time task and habit updates across pages/tabs
   useEffect(() => {
-    const onStorage = (e) => {
-      if (!e || e.key === 'devflow_tasks' || e.key === 'devflow_habits' || e.key === 'devflow_ai_summary') {
-        mutate((prev) => ({
-          ...prev,
-          tasks: store.getTasks(),
-          habits: store.getHabits(),
-          aiSummary: store.getAiSummary()
-        }));
-      }
+    const onDataChange = () => {
+      mutate((prev) => ({
+        ...prev,
+        tasks: store.getTasks(),
+        habits: store.getHabits(),
+        aiSummary: store.getAiSummary()
+      }));
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('devflow_data_change', onDataChange);
+    window.addEventListener('storage', onDataChange);
+    return () => {
+      window.removeEventListener('devflow_data_change', onDataChange);
+      window.removeEventListener('storage', onDataChange);
+    };
   }, [mutate]);
 
   // ---- Generate AI Summary (Only on Regenerate button click) ----
@@ -148,9 +150,7 @@ export default function AISummary() {
       ]);
 
       const currentDb = statsRes.data || {};
-      const currentGrid = heatmapRes.data.grid || [];
-      setDbData(currentDb);
-      setHeatmapGrid(currentGrid);
+      const currentGrid = heatmapRes.data?.grid || [];
 
       const res = await store.apiPost('/api/ai/report/generate', {
         type: 'daily',
@@ -169,15 +169,23 @@ export default function AISummary() {
       });
 
       const text = sanitizeSummary(res.report?.content || res.summary || '');
-      setAiSummary(text);
-      store.setAiSummary(text); // Replaces the stored report in localStorage and triggers storage event
+      mutate((prev) => ({
+        ...prev,
+        dbData: currentDb,
+        heatmapGrid: currentGrid,
+        aiSummary: text
+      }));
+      store.setAiSummary(text); // Saves to DB settings & in-memory cache
     } catch (err) {
       console.error('Failed to regenerate AI summary:', err);
       if (err.response?.data?.error === 'OPENROUTER_KEY_REQUIRED' || !store.getOpenRouterKey()) {
         setOpenrouterKeyMissing(true);
         setShowKeyModal(true);
       } else {
-        setAiSummary('Failed to generate real-time AI summary. Please check backend connection.');
+        mutate((prev) => ({
+          ...prev,
+          aiSummary: 'Failed to generate real-time AI summary. Please check backend connection.'
+        }));
       }
     } finally {
       setGenerating(false);
@@ -483,7 +491,7 @@ export default function AISummary() {
               <div className="flex items-center gap-1 p-0.5 rounded-lg" style={{ background: '#1c1c21', border: '1px solid #2b2b32' }}>
                 <button
                   type="button"
-                  onClick={() => { setChartType('bar'); localStorage.setItem('devflow_trend_chart_type', 'bar'); }}
+                  onClick={() => setChartType('bar')}
                   className="p-1 rounded-md transition-all"
                   style={chartType === 'bar' ? { background: 'color-mix(in srgb, var(--color-accent-cyan) 22%, transparent)', color: 'var(--color-accent-cyan)' } : { color: '#64748b' }}
                   title="Bar Graph"
@@ -492,7 +500,7 @@ export default function AISummary() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setChartType('line'); localStorage.setItem('devflow_trend_chart_type', 'line'); }}
+                  onClick={() => setChartType('line')}
                   className="p-1 rounded-md transition-all"
                   style={chartType === 'line' ? { background: 'color-mix(in srgb, var(--color-accent-cyan) 22%, transparent)', color: 'var(--color-accent-cyan)' } : { color: '#64748b' }}
                   title="Line Graph"

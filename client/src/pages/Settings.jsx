@@ -93,10 +93,10 @@ export default function Settings() {
   const [ghProfile, setGhProfile] = useState(null);
 
   // Appearance state
-  const [selectedAccent, setSelectedAccent] = useState(() => localStorage.getItem('devflow_accent') || '#FFFFFF');
-  const [theme, setTheme] = useState(() => localStorage.getItem('devflow_theme') || 'dark');
-  const [reduceMotion, setReduceMotion] = useState(() => localStorage.getItem('devflow_reduce_motion') === 'true');
-  const [fontSize, setFontSize] = useState(() => localStorage.getItem('devflow_font_size') || 'medium');
+  const [selectedAccent, setSelectedAccent] = useState(() => (typeof document !== 'undefined' ? document.documentElement.style.getPropertyValue('--user-accent')?.trim() : '') || '#FFFFFF');
+  const [theme, setTheme] = useState(() => (typeof document !== 'undefined' ? document.documentElement.getAttribute('data-theme') : 'dark') || 'dark');
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [fontSize, setFontSize] = useState('medium');
 
   // OpenRouter API Key state
   const [openrouterKey, setOpenrouterKey] = useState(() => store.getOpenRouterKey());
@@ -152,23 +152,17 @@ export default function Settings() {
   };
 
   // Brevo email notification controls state
-  const [emailNotifs, setEmailNotifs] = useState(() => {
-    try {
-      const saved = localStorage.getItem('devflow_email_notifications');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return {
-      masterEnabled: true,
-      tasksEmail: true,
-      calendarEmail: true,
-      aiReportEmail: true,
-      habitReminderEmail: true,
-      targetEmail: 'sugan.nerd@gmail.com',
-      taskReminderFreq: '1_day_before',
-      habitReminderFreq: '1_a_day',
-      calendarReminderTiming: '15_min',
-      aiReportFreq: 'daily'
-    };
+  const [emailNotifs, setEmailNotifs] = useState({
+    masterEnabled: true,
+    tasksEmail: true,
+    calendarEmail: true,
+    aiReportEmail: true,
+    habitReminderEmail: true,
+    targetEmail: 'sugan.nerd@gmail.com',
+    taskReminderFreq: '1_day_before',
+    habitReminderFreq: '1_a_day',
+    calendarReminderTiming: '15_min',
+    aiReportFreq: 'daily'
   });
 
   const updateEmailNotifs = (keyOrObj, value) => {
@@ -179,8 +173,6 @@ export default function Settings() {
       } else {
         updated = { ...prev, ...keyOrObj };
       }
-
-      localStorage.setItem('devflow_email_notifications', JSON.stringify(updated));
 
       store.apiPost('/api/settings', {
         emailNotifications: updated
@@ -341,25 +333,15 @@ export default function Settings() {
 
     const res = settingsData.settings;
     if (res && res.user_id) {
-      const localAccent = localStorage.getItem('devflow_accent');
-      const localTheme = localStorage.getItem('devflow_theme');
-      const localFontSize = localStorage.getItem('devflow_font_size');
-      const localReduceMotion = localStorage.getItem('devflow_reduce_motion');
-
-      const finalAccent = localAccent || res.accent || '#FFFFFF';
-      const finalTheme = localTheme || res.theme || 'dark';
-      const finalFontSize = localFontSize || res.font_size || 'medium';
-      const finalReduceMotion = localReduceMotion !== null ? localReduceMotion === 'true' : (res.reduce_motion === true);
+      const finalAccent = res.accent || '#FFFFFF';
+      const finalTheme = res.theme || 'dark';
+      const finalFontSize = res.font_size || 'medium';
+      const finalReduceMotion = res.reduce_motion === true;
 
       setSelectedAccent(finalAccent);
       setTheme(finalTheme);
       setFontSize(finalFontSize);
       setReduceMotion(finalReduceMotion);
-
-      localStorage.setItem('devflow_accent', finalAccent);
-      localStorage.setItem('devflow_theme', finalTheme);
-      localStorage.setItem('devflow_font_size', finalFontSize);
-      localStorage.setItem('devflow_reduce_motion', String(finalReduceMotion));
 
       applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
 
@@ -374,7 +356,6 @@ export default function Settings() {
 
   const handleThemeChange = (newTheme) => {
     setTheme(newTheme);
-    localStorage.setItem('devflow_theme', newTheme);
     applyThemeSettings({ theme: newTheme, accent: selectedAccent, fontSize, reduceMotion });
     invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme: newTheme, accent: selectedAccent, fontSize, reduceMotion }).catch(() => {});
@@ -382,9 +363,7 @@ export default function Settings() {
 
   const handleAccentChange = (newAccent) => {
     setSelectedAccent(newAccent);
-    localStorage.setItem('devflow_accent', newAccent);
-    window.dispatchEvent(new Event('devflow_theme_change'));
-    window.dispatchEvent(new StorageEvent('storage', { key: 'devflow_accent' }));
+    window.dispatchEvent(new CustomEvent('devflow_theme_change', { detail: { accent: newAccent } }));
     applyThemeSettings({ theme, accent: newAccent, fontSize, reduceMotion });
     invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme, accent: newAccent, fontSize, reduceMotion }).catch(() => {});
@@ -392,7 +371,6 @@ export default function Settings() {
 
   const handleFontSizeChange = (newSize) => {
     setFontSize(newSize);
-    localStorage.setItem('devflow_font_size', newSize);
     applyThemeSettings({ theme, accent: selectedAccent, fontSize: newSize, reduceMotion });
     invalidateCache('settings', userId);
     store.apiPost('/api/settings', { theme, accent: selectedAccent, fontSize: newSize, reduceMotion }).catch(() => {});
@@ -407,29 +385,24 @@ export default function Settings() {
     if (activeSection === 'profile') {
       showToast('Profile saved successfully!');
     } else if (activeSection === 'email') {
-      localStorage.setItem('devflow_email_notifications', JSON.stringify(emailNotifs));
       invalidateCache('settings', userId);
       try {
         await store.apiPost('/api/settings', {
-          email_notifications: emailNotifs
+          emailNotifications: emailNotifs
         });
       } catch (e) {
         console.warn('Could not sync email settings to server:', e);
       }
       showToast('Email preferences saved!');
     } else if (activeSection === 'appearance') {
-      localStorage.setItem('devflow_theme', theme);
-      localStorage.setItem('devflow_accent', selectedAccent);
-      localStorage.setItem('devflow_font_size', fontSize);
-      localStorage.setItem('devflow_reduce_motion', String(reduceMotion));
       applyThemeSettings({ theme, accent: selectedAccent, fontSize, reduceMotion });
       invalidateCache('settings', userId);
       try {
         await store.apiPost('/api/settings', {
           theme,
           accent: selectedAccent,
-          font_size: fontSize,
-          reduce_motion: reduceMotion
+          fontSize: fontSize,
+          reduceMotion: reduceMotion
         });
       } catch (e) {
         console.warn('Could not sync appearance settings to server:', e);

@@ -479,29 +479,12 @@ export default function Dashboard() {
   const userId = useUserId();
   const cacheKey = getCacheKey(userId, 'dashboard');
 
-  const getInitialHabits = () => {
-    try {
-      const saved = localStorage.getItem('gl_habits2');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return [
-      { id: "h1", name: "Sleep 7 hrs", emoji: "😴", color: "var(--color-accent-cyan)", target: "7h | 7" },
-      { id: "h2", name: "3L Water", emoji: "💧", color: "var(--color-accent-green)", target: "3L | 7" },
-      { id: "h3", name: "10,000 Steps", emoji: "🚶", color: "var(--color-accent-orange)", target: "10k | 7" },
-      { id: "h4", name: "Workout 30 mins", emoji: "💪", color: "var(--color-accent-purple)", target: "30m | 4" },
-    ];
-  };
-
-  const getInitialLogs = () => {
-    try {
-      const saved = localStorage.getItem('gl_logs2');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return {};
-  };
+  const DEFAULT_HABITS = [
+    { id: "h1", name: "Sleep 7 hrs", emoji: "😴", color: "var(--color-accent-cyan)", target: "7h | 7" },
+    { id: "h2", name: "3L Water", emoji: "💧", color: "var(--color-accent-green)", target: "3L | 7" },
+    { id: "h3", name: "10,000 Steps", emoji: "🚶", color: "var(--color-accent-orange)", target: "10k | 7" },
+    { id: "h4", name: "Workout 30 mins", emoji: "💪", color: "var(--color-accent-purple)", target: "30m | 4" },
+  ];
 
   const getProviderToken = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -535,20 +518,20 @@ export default function Dashboard() {
       axios.get(`${API_BASE_URL}/api/github/heatmap`, {
         headers: { 'x-provider-token': token }
       }).catch(() => ({ data: { grid: [] } })),
-      store.apiGet('/api/tasks', () => store.getTasks()).catch(() => store.getTasks()),
-      store.apiGet('/api/habits', () => getInitialHabits()).catch(() => getInitialHabits()),
+      store.apiGet('/api/tasks', () => store.getTasks()).catch(() => []),
+      store.apiGet('/api/habits', () => []).catch(() => []),
       store.apiGet('/api/settings', () => ({})).catch(() => ({})),
       store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null)
     ]);
 
-    const rawTasks = Array.isArray(tasksData) && tasksData.length > 0 ? tasksData : store.getTasks();
+    const rawTasks = Array.isArray(tasksData) ? tasksData : store.getTasks();
     const resolvedTasks = (Array.isArray(rawTasks) ? rawTasks : []).map((t) => {
       const colId = t.colId || t.col_id || 'todo';
       return { ...t, colId, col_id: colId };
     });
-    const resolvedHabits = Array.isArray(habitsData) && habitsData.length > 0 ? habitsData : getInitialHabits();
-    const resolvedLogs = settingsData?.habit_logs || getInitialLogs();
-    const resolvedAiSummary = reportRes?.report?.content || settingsData?.ai_summary || store.getAiSummary() || '';
+    const resolvedHabits = Array.isArray(habitsData) && habitsData.length > 0 ? habitsData : DEFAULT_HABITS;
+    const resolvedLogs = settingsData?.habit_logs || {};
+    const resolvedAiSummary = reportRes?.report?.content || settingsData?.ai_summary || '';
 
     return {
       dbData: statsRes.data,
@@ -573,29 +556,25 @@ export default function Dashboard() {
     const colId = t.colId || t.col_id || 'todo';
     return { ...t, colId, col_id: colId };
   });
-  const habitsList = dashboardData?.habitsList || getInitialHabits();
-  const habitLogs = dashboardData?.habitLogs || getInitialLogs();
-  const aiSummary = dashboardData?.aiSummary || store.getAiSummary();
+  const habitsList = dashboardData?.habitsList || DEFAULT_HABITS;
+  const habitLogs = dashboardData?.habitLogs || {};
+  const aiSummary = dashboardData?.aiSummary || '';
 
   useEffect(() => {
-    const onStorage = (e) => {
-      if (!e || e.key === 'devflow_tasks' || e.key === 'gl_habits2' || e.key === 'gl_logs2' || e.key === 'devflow_ai_summary') {
-        const storedTasks = store.getTasks().map((t) => {
-          const colId = t.colId || t.col_id || 'todo';
-          return { ...t, colId, col_id: colId };
-        });
-        mutate((prev) => ({
-          ...prev,
-          tasks: storedTasks,
-          habitsList: getInitialHabits(),
-          habitLogs: getInitialLogs(),
-          aiSummary: store.getAiSummary()
-        }));
+    const onDataChange = (e) => {
+      if (!e) return;
+      const key = e.detail?.key || e.key;
+      if (key === 'devflow_tasks' || key === 'devflow_habits' || key === 'devflow_ai_summary') {
+        refresh();
       }
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [mutate]);
+    window.addEventListener('devflow_data_change', onDataChange);
+    window.addEventListener('storage', onDataChange);
+    return () => {
+      window.removeEventListener('devflow_data_change', onDataChange);
+      window.removeEventListener('storage', onDataChange);
+    };
+  }, [refresh]);
 
   const { accent, solidAccent, isGradient } = useAccent();
 
@@ -649,15 +628,14 @@ export default function Dashboard() {
       colId: newTaskColId || 'todo',
       createdAt: new Date().toISOString()
     };
-    const currentTasks = store.getTasks().map((t) => ({ ...t, colId: t.colId || t.col_id || 'todo' }));
-    const updated = [...currentTasks, newTask];
+    const updated = [...tasks, newTask];
     store.setTasks(updated);
-    setTasks(updated);
+    mutate((prev) => ({ ...prev, tasks: updated }), false);
     setNewTaskLabel('');
     setShowAddTask(false);
     showToast('Task added!');
 
-    store.apiPost('/api/tasks', newTask).catch((err) => console.warn('Failed to save quick task:', err.message));
+    store.apiPost('/api/tasks', newTask).catch((err) => console.warn('Failed to save quick task to DB:', err.message));
   };
 
   const getTodayKey = () => new Date().toISOString().split("T")[0];
@@ -669,9 +647,7 @@ export default function Dashboard() {
     const updatedDayLog = { ...currentDayLog, [habitId]: isDone };
     const updatedLogs = { ...habitLogs, [todayKey]: updatedDayLog };
 
-    setHabitLogs(updatedLogs);
-    localStorage.setItem('gl_logs2', JSON.stringify(updatedLogs));
-    window.dispatchEvent(new StorageEvent('storage', { key: 'gl_logs2' }));
+    mutate((prev) => ({ ...prev, habitLogs: updatedLogs }), false);
 
     try {
       await store.apiPost('/api/settings', { habitLogs: updatedLogs });

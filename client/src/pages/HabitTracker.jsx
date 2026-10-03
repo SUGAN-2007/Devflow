@@ -682,14 +682,6 @@ export default function HabitTracker2() {
     ]);
 
     const serverLogs = settingsData?.habit_logs || {};
-    const localLogs = localStorage.getItem("gl_logs2");
-    let combinedLogs = serverLogs;
-    if (localLogs) {
-      try {
-        const parsed = JSON.parse(localLogs);
-        combinedLogs = { ...parsed, ...serverLogs };
-      } catch {}
-    }
 
     let resolvedHabits = [];
     if (Array.isArray(habitsData) && habitsData.length > 0) {
@@ -701,13 +693,13 @@ export default function HabitTracker2() {
         target: h.target || '',
       }));
     } else {
-      const isInitialized = serverLogs._initialized || localStorage.getItem("gl_habits_initialized") === "true";
+      const isInitialized = serverLogs._initialized;
       resolvedHabits = isInitialized ? [] : DEFAULT_HABITS;
     }
 
     return {
       habits: resolvedHabits,
-      logs: combinedLogs,
+      logs: serverLogs,
     };
   }, []);
 
@@ -725,8 +717,7 @@ export default function HabitTracker2() {
   // Sync logs back to DB settings
   const saveLogsToDb = async (newLogs) => {
     try {
-      localStorage.setItem("gl_logs2", JSON.stringify(newLogs));
-      window.dispatchEvent(new StorageEvent('storage', { key: 'gl_logs2' }));
+      window.dispatchEvent(new CustomEvent('devflow_data_change', { detail: { key: 'habit_logs', value: newLogs } }));
       await store.apiPost('/api/settings', { habitLogs: newLogs });
     } catch (err) {
       console.warn('Failed to save habit logs to DB settings:', err.message);
@@ -745,8 +736,8 @@ export default function HabitTracker2() {
     const updated = [...habits, h];
     mutate({ habits: updated, logs });
     invalidateCache('habits', userId);
+    store.setHabits(updated);
     try {
-      localStorage.setItem("gl_habits2", JSON.stringify(updated));
       await store.apiPost('/api/habits', h);
     } catch (err) {
       console.warn('Failed to save habit to DB:', err.message);
@@ -757,8 +748,8 @@ export default function HabitTracker2() {
     const updated = habits.filter(h => h.id !== id);
     mutate({ habits: updated, logs });
     invalidateCache('habits', userId);
+    store.setHabits(updated);
     try {
-      localStorage.setItem("gl_habits2", JSON.stringify(updated));
       await store.apiDelete(`/api/habits/${id}`);
     } catch (err) {
       console.warn('Failed to delete habit from DB:', err.message);
@@ -769,10 +760,8 @@ export default function HabitTracker2() {
     const clearedLogs = { _initialized: true };
     mutate({ habits: [], logs: clearedLogs });
     invalidateCache('habits', userId);
+    store.setHabits([]);
     try {
-      localStorage.setItem("gl_logs2", JSON.stringify(clearedLogs));
-      localStorage.setItem("gl_habits2", JSON.stringify([]));
-      localStorage.setItem("gl_habits_initialized", "true");
       await store.apiPost('/api/settings', { habitLogs: clearedLogs });
       await store.apiPost('/api/habits/sync', { habits: [] });
     } catch (err) {
@@ -783,9 +772,8 @@ export default function HabitTracker2() {
   const handleLoadTemplates = async () => {
     mutate({ habits: DEFAULT_HABITS, logs });
     invalidateCache('habits', userId);
+    store.setHabits(DEFAULT_HABITS);
     try {
-      localStorage.setItem("gl_habits2", JSON.stringify(DEFAULT_HABITS));
-      localStorage.setItem("gl_habits_initialized", "true");
       await store.apiPost('/api/habits/sync', { habits: DEFAULT_HABITS });
     } catch (err) {
       console.warn('Failed to load default templates in DB:', err.message);

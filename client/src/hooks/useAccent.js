@@ -6,20 +6,18 @@ import { useState, useEffect } from 'react';
  */
 export function useAccent() {
   const [accent, setAccent] = useState(() => {
-    if (typeof window === 'undefined') return '#FFFFFF';
-    return localStorage.getItem('devflow_accent') || '#FFFFFF';
+    if (typeof window === 'undefined' || typeof document === 'undefined') return '#FFFFFF';
+    return document.documentElement.style.getPropertyValue('--user-accent')?.trim() || '#FFFFFF';
   });
 
   useEffect(() => {
-    const handleUpdate = () => {
-      const saved = localStorage.getItem('devflow_accent') || '#FFFFFF';
-      setAccent(saved);
+    const handleUpdate = (e) => {
+      const newAccent = e?.detail?.accent || document.documentElement.style.getPropertyValue('--user-accent')?.trim() || '#FFFFFF';
+      setAccent(newAccent);
     };
 
-    window.addEventListener('storage', handleUpdate);
     window.addEventListener('devflow_theme_change', handleUpdate);
     return () => {
-      window.removeEventListener('storage', handleUpdate);
       window.removeEventListener('devflow_theme_change', handleUpdate);
     };
   }, []);

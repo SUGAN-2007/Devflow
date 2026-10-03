@@ -4,6 +4,7 @@ import axios from 'axios';
 import TopBar from '../components/TopBar';
 import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
+import { store } from '../store';
 import SyncIndicator from '../components/SyncIndicator';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
@@ -75,7 +76,11 @@ export default function GitHubAnalytics() {
   const handleSendEmailReport = async () => {
     setSendingEmail(true);
     try {
-      const summaryText = localStorage.getItem('devflow_ai_summary') || '';
+      let summaryText = store.getAiSummary();
+      if (!summaryText) {
+        const settings = await store.apiGet('/api/settings').catch(() => ({}));
+        summaryText = settings?.ai_summary || '';
+      }
       const res = await axios.post(`${API_BASE_URL}/api/email/send-github-report`, {
         username: profile?.username || 'Developer',
         profile,
