@@ -207,7 +207,7 @@ export default function Settings() {
 
   const handleSendTestEmail = async () => {
     setSendingTestEmail(true);
-    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-test', {
         recipientEmail: recipient.trim()
@@ -219,14 +219,15 @@ export default function Settings() {
       }
     } catch (err) {
       console.error('Test email error:', err);
-      setToast({ msg: 'Failed to trigger Brevo email service.', type: 'error' });
+      const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to trigger Brevo email service.';
+      setToast({ msg: errMsg, type: 'error' });
     } finally {
       setSendingTestEmail(false);
     }
   };
 
   const handleSendDummyCalendar = async () => {
-    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-dummy-calendar', { recipientEmail: recipient });
       if (res?.success) {
@@ -235,12 +236,13 @@ export default function Settings() {
         setToast({ msg: res?.error || 'Failed to send calendar test email', type: 'error' });
       }
     } catch (err) {
-      setToast({ msg: 'Failed to send dummy calendar email', type: 'error' });
+      const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to send calendar email';
+      setToast({ msg: errMsg, type: 'error' });
     }
   };
 
   const handleSendDummyTask = async () => {
-    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-dummy-task', { recipientEmail: recipient });
       if (res?.success) {
@@ -249,12 +251,13 @@ export default function Settings() {
         setToast({ msg: res?.error || 'Failed to send task test email', type: 'error' });
       }
     } catch (err) {
-      setToast({ msg: 'Failed to send dummy task email', type: 'error' });
+      const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to send task email';
+      setToast({ msg: errMsg, type: 'error' });
     }
   };
 
   const handleSendDummyHabit = async () => {
-    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-habit-reminder', { recipientEmail: recipient });
       if (res?.success) {
@@ -263,12 +266,13 @@ export default function Settings() {
         setToast({ msg: res?.error || 'Failed to send habit test email', type: 'error' });
       }
     } catch (err) {
-      setToast({ msg: 'Failed to send habit reminder email', type: 'error' });
+      const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to send habit reminder email';
+      setToast({ msg: errMsg, type: 'error' });
     }
   };
 
   const handleSendDummyAIReport = async () => {
-    const recipient = emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-github-report', {
         recipientEmail: recipient,
@@ -282,7 +286,8 @@ export default function Settings() {
         setToast({ msg: res?.error || 'Failed to send AI report test email', type: 'error' });
       }
     } catch (err) {
-      setToast({ msg: 'Failed to send AI Report email', type: 'error' });
+      const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to send AI Report email';
+      setToast({ msg: errMsg, type: 'error' });
     }
   };
   const userId = useUserId();

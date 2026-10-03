@@ -35,7 +35,12 @@ export async function sendEmail({ to = 'sugan.nerd@gmail.com', toName = 'Sugan',
     if (!response.ok) {
       const errText = await response.text();
       console.error(`Brevo Email API error ${response.status}:`, errText);
-      return { success: false, status: response.status, error: errText };
+      let parsedMsg = errText;
+      try {
+        const parsed = JSON.parse(errText);
+        parsedMsg = parsed.message || errText;
+      } catch {}
+      return { success: false, status: response.status, error: parsedMsg };
     }
 
     const data = await response.json();

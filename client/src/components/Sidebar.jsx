@@ -17,11 +17,11 @@ import { clearAllUserCache } from '../hooks/useSWR';
 const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, color: 'var(--color-accent-cyan)' },
   { path: '/github', label: 'GitHub Analytics', icon: GitBranch, color: 'var(--color-accent-purple)' },
+  { path: '/ai-summary', label: 'AI Summary', icon: Sparkles, color: 'var(--color-accent-cyan)' },
   { path: '/notes', label: 'Notes', icon: FileText, color: 'var(--color-accent-orange)' },
   { path: '/tasks', label: 'Tasks', icon: CheckSquare, color: 'var(--color-accent-green)' },
   { path: '/habits', label: 'Habit Tracker', icon: Heart, color: 'var(--color-accent-pink)' },
   { path: '/calendar', label: 'Calendar', icon: Calendar, color: 'var(--color-accent-cyan)' },
-  { path: '/ai-summary', label: 'AI Summary', icon: Sparkles, color: 'var(--color-accent-cyan)' },
   { path: '/settings', label: 'Settings', icon: Settings, color: '#94a3b8' },
 ];
 
