@@ -600,28 +600,74 @@ router.get('/report', authMiddleware, async (req, res) => {
 // POST /api/ai/report/generate
 // ONLY called on explicit user button click — generates report and persists to ai_reports
 router.post('/report/generate', authMiddleware, async (req, res) => {
-  const { type = 'daily' } = req.body;
+  const {
+    type = 'daily',
+    stats = {},
+    activity = [],
+    commitsToday,
+    tasksDoneToday,
+    habitsDoneToday,
+    username = 'Developer'
+  } = req.body;
   const userId = req.user.id;
   const today = new Date().toISOString().split('T')[0];
 
   try {
-    const [tasksRes, habitsRes] = await Promise.all([
-      supabase.from('tasks').select('status').eq('user_id', userId),
+    const [tasksRes, habitsRes, settingsRes] = await Promise.all([
+      supabase.from('tasks').select('id, col_id, created_at, due_date').eq('user_id', userId),
       supabase.from('habits').select('id').eq('user_id', userId),
+      supabase.from('settings').select('habit_logs').eq('user_id', userId).maybeSingle(),
     ]);
 
-    const done = (tasksRes.data || []).filter(t => t.status === 'done').length;
-    const todo = (tasksRes.data || []).filter(t => t.status === 'todo' || t.status === 'in_progress').length;
-    const habits = (habitsRes.data || []).length;
+    const actualCommitsToday = commitsToday !== undefined 
+      ? Number(commitsToday) 
+      : Number(stats?.commitsToday || 0);
+
+    const allTasks = tasksRes.data || [];
+    const dbDoneToday = allTasks.filter(t => {
+      const isDone = (t.col_id === 'done' || t.colId === 'done');
+      if (!isDone) return false;
+      const isCreatedToday = t.created_at && t.created_at.startsWith(today);
+      const isDueToday = t.due_date && t.due_date.startsWith(today);
+      return isCreatedToday || isDueToday;
+    }).length;
+
+    const actualTasksDone = tasksDoneToday !== undefined ? Number(tasksDoneToday) : dbDoneToday;
+    const actualTasksPending = allTasks.filter(t => t.col_id !== 'done').length;
+
+    const todayHabitLogs = settingsRes.data?.habit_logs?.[today] || {};
+    const dbHabitsLoggedToday = Object.values(todayHabitLogs).filter(Boolean).length;
+    const actualHabitsDone = habitsDoneToday !== undefined ? Number(habitsDoneToday) : dbHabitsLoggedToday;
+    const totalHabitsCount = (habitsRes.data || []).length;
+
+    const recentActivity = (activity || []).slice(0, 5).map(a => `- ${a.text || ''} (${a.repo || ''})`).filter(Boolean).join('\n');
 
     const prompt = type === 'daily'
-      ? `GitLytics AI: Write a concise daily developer productivity report.
-Tasks completed: ${done}, pending: ${todo}, habits tracked: ${habits}.
-Format: 1 motivational sentence + 3 bullet points (productivity, habits, recommendations).
-Max 120 words. Be specific and direct.`
-      : `GitLytics AI: Write a weekly developer productivity summary.
-Tasks completed: ${done}, pending: ${todo}, habits tracked: ${habits}.
-Format: 4 bullet points — velocity, habits, top achievement, next week focus. Max 200 words.`;
+      ? `GitLytics AI: Write a concise, motivating daily developer productivity report for ${username}.
+Metrics today:
+- Commits pushed today: ${actualCommitsToday}
+- Tasks completed today: ${actualTasksDone} (Pending backlog: ${actualTasksPending})
+- Habits logged today: ${actualHabitsDone} (Total routines: ${totalHabitsCount})
+${recentActivity ? `Recent activity:\n${recentActivity}` : ''}
+
+Format strictly as:
+[1 inspiring sentence summarizing today's exact momentum based on ${actualCommitsToday} commit(s) pushed and ${actualTasksDone} task(s) done]
+- **Productivity:** [Specific feedback analyzing the ${actualCommitsToday} commit(s) pushed and ${actualTasksDone} task(s) done. If 0 tasks completed today, give practical encouragement to pick up a pending task.]
+- **Habits:** [Feedback on ${actualHabitsDone} habits logged today out of ${totalHabitsCount} active routines.]
+- **Recommendation:** [1-2 high-impact technical recommendations for the next session.]
+
+Rules:
+- Strictly adhere to the numbers: Commits: ${actualCommitsToday}, Tasks Done: ${actualTasksDone}, Habits Logged: ${actualHabitsDone}. Never hallucinate higher or lower numbers.
+- Keep under 130 words total. Be direct, technical, and motivating.
+- Do NOT output preamble, markdown fences, titles like 'Daily Productivity Report', or raw quotes.`
+      : `GitLytics AI: Write a weekly developer productivity summary for ${username}.
+Metrics: Commits today: ${actualCommitsToday}, Tasks done today: ${actualTasksDone}, Pending tasks: ${actualTasksPending}, Habits logged: ${actualHabitsDone}.
+Format:
+- **Velocity:** [Code delivery & commit pace analysis based on ${actualCommitsToday} commits]
+- **Habits:** [Consistency and routine execution based on ${actualHabitsDone} habits]
+- **Top Achievement:** [Key milestone or technical win]
+- **Next Week Focus:** [Strategic engineering priorities]
+Rules: Under 180 words, no quotes or titles.`;
 
     const apiKey = await getApiKeyForUser(req);
     const content = await callOpenRouter([
@@ -636,7 +682,13 @@ Format: 4 bullet points — velocity, habits, top achievement, next week focus. 
         type,
         report_date: today,
         content: content || 'Report unavailable.',
-        metadata: { tasks_done: done, tasks_todo: todo, habits_count: habits }
+        metadata: {
+          commits_today: actualCommitsToday,
+          tasks_done: actualTasksDone,
+          tasks_todo: actualTasksPending,
+          habits_logged: actualHabitsDone,
+          habits_total: totalHabitsCount
+        }
       }, { onConflict: 'user_id,type,report_date' })
       .select('id, user_id, type, report_date, content, metadata, created_at')
       .single();

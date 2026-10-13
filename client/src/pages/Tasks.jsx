@@ -435,7 +435,11 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
     let moved = null;
     const currentTasks = store.getTasks().map((t) => {
       if (t.id === taskId) {
-        moved = { ...t, colId: toId };
+        moved = { 
+          ...t, 
+          colId: toId,
+          completedAt: toId === 'done' ? (t.completedAt || new Date().toISOString()) : null
+        };
         return moved;
       }
       return t;

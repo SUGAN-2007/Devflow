@@ -593,7 +593,13 @@ export default function Dashboard() {
     const updated = tasks.map((t) => {
       if (t.id === id) {
         const nextCol = t.colId === 'done' ? (t.previousColId || 'todo') : 'done';
-        movedTask = { ...t, colId: nextCol, col_id: nextCol, previousColId: t.colId };
+        movedTask = { 
+          ...t, 
+          colId: nextCol, 
+          col_id: nextCol, 
+          previousColId: t.colId,
+          completedAt: nextCol === 'done' ? (t.completedAt || new Date().toISOString()) : null
+        };
         return movedTask;
       }
       return t;

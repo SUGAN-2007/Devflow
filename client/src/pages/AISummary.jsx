@@ -16,6 +16,182 @@ function TrendIcon({ trend }) {
   return <Minus size={12} style={{ color: '#64748b' }} />;
 }
 
+function renderFormattedText(text) {
+  if (!text) return null;
+  // Match **bold** or *italic*
+  const parts = text.split(/(\*\*[^*]+?\*\*|\*[^*]+?\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={i} className="text-white font-semibold">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return <em key={i} className="text-slate-200 italic">{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
+}
+
+function parseAiReport(rawText) {
+  if (!rawText) return { lead: '', items: [] };
+
+  let text = rawText.trim();
+  // Strip surrounding quotes
+  text = text.replace(/^["']+|["']+$/g, '').trim();
+
+  // Strip report title headers like ***Daily Productivity Report**, # Daily Productivity Report, etc.
+  text = text.replace(/^[*#_\s]*(?:Daily Productivity Report|Weekly Productivity Summary|GitLytics AI Productivity Report|GitLytics AI:?)[*#_\s]*:?\s*/i, '');
+
+  // Look for bullet points or sections starting with - **, * **, • **, or newline followed by -/*
+  const sectionRegex = /(?:^|\n|(?<=\s))[-*•]?\s*\*\*([A-Za-z\s]+):\*\*\s*([\s\S]*?)(?=(?:[-*•]?\s*\*\*[A-Za-z\s]+:\*\*|$))/g;
+  
+  const items = [];
+  let lead = '';
+  let match;
+  let firstIndex = -1;
+
+  while ((match = sectionRegex.exec(text)) !== null) {
+    if (firstIndex === -1) {
+      firstIndex = match.index;
+      lead = text.substring(0, firstIndex).trim();
+    }
+    const category = match[1].trim();
+    let content = match[2].trim();
+    content = content.replace(/[-*•]\s*$/, '').trim();
+    items.push({ category, content });
+  }
+
+  // If no structured **Category:** found, check for bullet points
+  if (items.length === 0) {
+    const bulletLines = text.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    if (bulletLines.length > 1 && bulletLines.some(l => /^[-*•]/.test(l))) {
+      const parsedBullets = [];
+      bulletLines.forEach(line => {
+        if (/^[-*•]/.test(line)) {
+          const cleanLine = line.replace(/^[-*•]\s*/, '').trim();
+          parsedBullets.push({ category: '', content: cleanLine });
+        } else if (!lead) {
+          lead = line;
+        } else {
+          lead += ' ' + line;
+        }
+      });
+      return { lead, items: parsedBullets };
+    }
+    return { lead: text, items: [] };
+  }
+
+  return { lead, items };
+}
+
+function getCategoryConfig(cat) {
+  const c = cat.toLowerCase();
+  if (c.includes('prod') || c.includes('commit') || c.includes('velocity')) {
+    return {
+      color: 'var(--color-accent-cyan, #4FC3F7)',
+      bg: 'linear-gradient(180deg, rgba(79, 195, 247, 0.07) 0%, rgba(15, 15, 20, 0.5) 100%)',
+      border: 'rgba(79, 195, 247, 0.22)',
+      iconBg: 'rgba(79, 195, 247, 0.15)',
+      glow: '0 0 16px rgba(79, 195, 247, 0.06)',
+      icon: Flame
+    };
+  }
+  if (c.includes('habit') || c.includes('routine')) {
+    return {
+      color: 'var(--color-accent-purple, #CE93D8)',
+      bg: 'linear-gradient(180deg, rgba(206, 147, 216, 0.07) 0%, rgba(15, 15, 20, 0.5) 100%)',
+      border: 'rgba(206, 147, 216, 0.22)',
+      iconBg: 'rgba(206, 147, 216, 0.15)',
+      glow: '0 0 16px rgba(206, 147, 216, 0.06)',
+      icon: HeartPulse
+    };
+  }
+  if (c.includes('recom') || c.includes('next') || c.includes('focus')) {
+    return {
+      color: 'var(--color-accent-orange, #FFAB40)',
+      bg: 'linear-gradient(180deg, rgba(255, 171, 64, 0.07) 0%, rgba(15, 15, 20, 0.5) 100%)',
+      border: 'rgba(255, 171, 64, 0.22)',
+      iconBg: 'rgba(255, 171, 64, 0.15)',
+      glow: '0 0 16px rgba(255, 171, 64, 0.06)',
+      icon: Sparkles
+    };
+  }
+  return {
+    color: 'var(--color-accent-green, #A5D6A7)',
+    bg: 'linear-gradient(180deg, rgba(165, 214, 167, 0.07) 0%, rgba(15, 15, 20, 0.5) 100%)',
+    border: 'rgba(165, 214, 167, 0.22)',
+    iconBg: 'rgba(165, 214, 167, 0.15)',
+    glow: '0 0 16px rgba(165, 214, 167, 0.06)',
+    icon: Target
+  };
+}
+
+function ReportContentRenderer({ text }) {
+  if (!text) {
+    return (
+      <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.04]">
+        <p className="text-xs sm:text-sm text-[#64748b] italic">
+          No insights generated yet. Click <span className="text-white font-semibold not-italic">Generate</span> above to compile your commits, habits, and tasks into an intelligent summary.
+        </p>
+      </div>
+    );
+  }
+
+  const { lead, items } = parseAiReport(text);
+
+  return (
+    <div className="space-y-3 mb-3">
+      {lead && (
+        <div className="p-3 sm:p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.06] text-xs sm:text-sm text-[#f1f5f9] font-medium leading-relaxed flex items-start gap-2.5">
+          <Sparkles size={16} className="text-[#FFAB40] flex-shrink-0 mt-0.5" />
+          <span>{renderFormattedText(lead)}</span>
+        </div>
+      )}
+
+      {items.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {items.map((item, idx) => {
+            const config = getCategoryConfig(item.category || '');
+            const Icon = config.icon;
+            return (
+              <div
+                key={idx}
+                className="rounded-xl p-3 sm:p-3.5 flex flex-col justify-start transition-all"
+                style={{
+                  background: config.bg,
+                  border: `1px solid ${config.border}`,
+                  boxShadow: config.glow
+                }}
+              >
+                {item.category && (
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: config.iconBg }}>
+                      <Icon size={12} style={{ color: config.color }} />
+                    </div>
+                    <span className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: config.color }}>
+                      {item.category}
+                    </span>
+                  </div>
+                )}
+                <p className="text-[11px] sm:text-xs text-[#cbd5e1] leading-relaxed font-normal">
+                  {renderFormattedText(item.content)}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!lead && items.length === 0 && (
+        <div className="p-3.5 sm:p-4 rounded-xl bg-white/[0.02] border border-white/[0.04]">
+          <p className="text-xs sm:text-sm leading-relaxed text-[#e2e8f0] font-medium">
+            {renderFormattedText(text)}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function sanitizeSummary(raw) {
   if (!raw || typeof raw !== 'string') return '';
   let clean = raw.trim();
@@ -38,7 +214,7 @@ function sanitizeSummary(raw) {
       }
     }
   }
-  return clean.replace(/^["']|["']$/g, '').trim();
+  return clean.replace(/^["']+|["']+$/g, '').trim();
 }
 
 export default function AISummary() {
@@ -61,7 +237,7 @@ export default function AISummary() {
     const token = await getProviderToken();
     setTokenMissing(!token);
 
-    const [statsRes, heatmapRes, tasksData, habitsData, reportRes] = await Promise.all([
+    const [statsRes, heatmapRes, tasksData, habitsData, reportRes, settingsRes] = await Promise.all([
       token ? axios.get(`${API_BASE_URL}/api/github/dashboard`, {
         headers: { 'x-provider-token': token }
       }).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
@@ -70,14 +246,14 @@ export default function AISummary() {
       }).catch(() => ({ data: { grid: [] } })) : Promise.resolve({ data: { grid: [] } }),
       store.apiGet('/api/tasks', () => store.getTasks()).catch(() => store.getTasks()),
       store.apiGet('/api/habits', () => store.getHabits()).catch(() => store.getHabits()),
-      store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null)
+      store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null),
+      store.apiGet('/api/settings', () => ({})).catch(() => ({}))
     ]);
 
     let resolvedSummary = '';
     if (reportRes?.report?.content) {
       resolvedSummary = sanitizeSummary(reportRes.report.content);
     } else {
-      const settingsRes = await store.apiGet('/api/settings', () => ({})).catch(() => ({}));
       resolvedSummary = sanitizeSummary(settingsRes?.ai_summary || store.getAiSummary() || '');
     }
 
@@ -86,6 +262,7 @@ export default function AISummary() {
       heatmapGrid: heatmapRes.data?.grid || [],
       tasks: Array.isArray(tasksData) ? tasksData : store.getTasks(),
       habits: Array.isArray(habitsData) ? habitsData : store.getHabits(),
+      habitLogs: settingsRes?.habit_logs || {},
       aiSummary: resolvedSummary,
     };
   }, [getProviderToken]);
@@ -100,19 +277,13 @@ export default function AISummary() {
   const heatmapGrid = summaryData?.heatmapGrid || [];
   const tasks = summaryData?.tasks || store.getTasks();
   const habits = summaryData?.habits || store.getHabits();
+  const habitLogs = summaryData?.habitLogs || {};
   const aiSummary = summaryData?.aiSummary || store.getAiSummary() || '';
-
-  const todayIdx = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1;
 
   // Listen for real-time task and habit updates across pages/tabs
   useEffect(() => {
     const onDataChange = () => {
-      mutate((prev) => ({
-        ...prev,
-        tasks: store.getTasks(),
-        habits: store.getHabits(),
-        aiSummary: store.getAiSummary()
-      }));
+      refresh();
     };
     window.addEventListener('devflow_data_change', onDataChange);
     window.addEventListener('storage', onDataChange);
@@ -120,7 +291,50 @@ export default function AISummary() {
       window.removeEventListener('devflow_data_change', onDataChange);
       window.removeEventListener('storage', onDataChange);
     };
-  }, [mutate]);
+  }, [refresh]);
+
+  // ---- Dynamic Calculations for TODAY ----
+  const commitsToday = dbData?.stats?.commitsToday || 0;
+
+  // Filter tasks completed TODAY (using completedAt, or due_date today, or created today if done)
+  const todayDateStr = new Date().toISOString().split('T')[0];
+  const isDateToday = (dVal) => {
+    if (!dVal) return false;
+    try {
+      const d = new Date(dVal);
+      const now = new Date();
+      return d.getFullYear() === now.getFullYear() &&
+             d.getMonth() === now.getMonth() &&
+             d.getDate() === now.getDate();
+    } catch {
+      return false;
+    }
+  };
+
+  const tasksDoneToday = tasks.filter((t) => {
+    const isDone = (t.colId === 'done' || t.col_id === 'done');
+    if (!isDone) return false;
+    if (t.completedAt || t.completed_at) {
+      return isDateToday(t.completedAt || t.completed_at);
+    }
+    if (t.due_date && String(t.due_date).startsWith(todayDateStr)) {
+      return true;
+    }
+    if (t.createdAt || t.created_at) {
+      return isDateToday(t.createdAt || t.created_at);
+    }
+    return false;
+  }).length;
+
+  // Calculate habits completed today from settings.habit_logs
+  const todayHabitMap = habitLogs[todayDateStr] || {};
+  const habitsDoneToday = Object.values(todayHabitMap).filter(Boolean).length;
+
+  // Productivity Score: commits (up to 45), tasks completed today (up to 45), habits logged today (up to 10)
+  const commitsScore = Math.min(commitsToday * 15, 45);
+  const tasksScore = Math.min(tasksDoneToday * 15, 45);
+  const habitsScore = Math.min(habitsDoneToday * 5, 10);
+  const todayScore = commitsScore + tasksScore + habitsScore;
 
   // ---- Generate AI Summary (Only on Regenerate button click) ----
   const handleRegenerate = async () => {
@@ -154,14 +368,20 @@ export default function AISummary() {
         activity: currentDb?.activity || [],
         stats: currentDb?.stats || {},
         heatmapGrid: currentGrid || [],
-        username: currentDb?.profile?.name || 'Developer'
+        username: currentDb?.profile?.name || 'Developer',
+        commitsToday,
+        tasksDoneToday,
+        habitsDoneToday
       }).catch(async () => {
         // Fallback to /api/ai/summary if /report/generate fails
         return await store.apiPost('/api/ai/summary', {
           activity: currentDb?.activity || [],
           stats: currentDb?.stats || {},
           heatmapGrid: currentGrid || [],
-          username: currentDb?.profile?.name || 'Developer'
+          username: currentDb?.profile?.name || 'Developer',
+          commitsToday,
+          tasksDoneToday,
+          habitsDoneToday
         });
       });
 
@@ -188,19 +408,6 @@ export default function AISummary() {
       setGenerating(false);
     }
   };
-
-  // ---- Dynamic Calculations ----
-  const commitsToday = dbData?.stats?.commitsToday || 0;
-  const tasksDoneToday = tasks.filter(t => t.colId === 'done').length;
-
-  // Calculate habits completed today (current week 4 is index 3*7, plus todayIdx)
-  const habitsDoneToday = habits.filter(h => h.completions?.[3 * 7 + todayIdx]).length;
-
-  // Productivity Score: commits (up to 45), tasks (up to 45), habits (up to 10)
-  const commitsScore = Math.min(commitsToday * 15, 45);
-  const tasksScore = Math.min(tasksDoneToday * 15, 45);
-  const habitsScore = Math.min(habitsDoneToday * 5, 10);
-  const todayScore = commitsScore + tasksScore + habitsScore;
 
   // Circular gauge meter geometry & status indicators
   const radius = 54;
@@ -444,17 +651,7 @@ export default function AISummary() {
                   <div className="h-4 bg-[#1f1f24] rounded-lg animate-pulse w-4/5" />
                 </div>
               ) : (
-                <div className="relative p-3.5 sm:p-4 rounded-xl mb-4" style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}>
-                  <p className="text-xs sm:text-sm leading-relaxed text-[#e2e8f0] font-medium tracking-normal">
-                    {aiSummary ? (
-                      `"${aiSummary}"`
-                    ) : (
-                      <span className="text-[#64748b] italic">
-                        No insights generated yet. Click <span className="text-white font-semibold not-italic">Generate</span> above to compile your commits, habits, and tasks into an intelligent summary.
-                      </span>
-                    )}
-                  </p>
-                </div>
+                <ReportContentRenderer text={aiSummary} />
               )}
             </div>
 
