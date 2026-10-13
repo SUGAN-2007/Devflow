@@ -156,13 +156,13 @@ export default function Settings() {
     masterEnabled: true,
     tasksEmail: true,
     calendarEmail: true,
-    aiReportEmail: true,
     habitReminderEmail: true,
     targetEmail: 'sugan.nerd@gmail.com',
     taskReminderFreq: '1_day_before',
     habitReminderFreq: '1_a_day',
-    calendarReminderTiming: '15_min',
-    aiReportFreq: 'daily'
+    calendarLeadTimeShort: '15_min',
+    calendarLeadTimeDays: '1_day',
+    calendarReminderTiming: '15_min'
   });
 
   const updateEmailNotifs = (keyOrObj, value) => {
@@ -221,7 +221,11 @@ export default function Settings() {
   const handleSendDummyCalendar = async () => {
     const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
-      const res = await store.apiPost('/api/email/send-dummy-calendar', { recipientEmail: recipient });
+      const res = await store.apiPost('/api/email/send-dummy-calendar', {
+        recipientEmail: recipient,
+        leadTimeShort: emailNotifs.calendarLeadTimeShort || emailNotifs.calendarReminderTiming || '15_min',
+        leadTimeDays: emailNotifs.calendarLeadTimeDays || '1_day'
+      });
       if (res?.success) {
         setToast({ msg: `Calendar alert test email sent to ${recipient}!`, type: 'success' });
       } else {
@@ -259,26 +263,6 @@ export default function Settings() {
       }
     } catch (err) {
       const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to send habit reminder email';
-      setToast({ msg: errMsg, type: 'error' });
-    }
-  };
-
-  const handleSendDummyAIReport = async () => {
-    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
-    try {
-      const res = await store.apiPost('/api/email/send-github-report', {
-        recipientEmail: recipient,
-        username: ghProfile?.name || 'Developer',
-        summary: 'Daily AI GitLytics Insights: 12 commits analyzed, 4 pull requests merged, 100% test coverage.',
-        repos: [{ name: 'GitLytics', stars: 42, commits: 12 }]
-      });
-      if (res?.success) {
-        setToast({ msg: `AI analytics report test email sent to ${recipient}!`, type: 'success' });
-      } else {
-        setToast({ msg: res?.error || 'Failed to send AI report test email', type: 'error' });
-      }
-    } catch (err) {
-      const errMsg = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to send AI Report email';
       setToast({ msg: errMsg, type: 'error' });
     }
   };
@@ -790,7 +774,7 @@ export default function Settings() {
                   <div className="space-y-4 pt-1">
                     <span className="text-xs uppercase font-bold tracking-widest text-[#94a3b8] block">Notification Control Center</span>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       {/* Task Email Control */}
                       <div className={`flex flex-col justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] gap-4 transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#CE93D8]/40' : 'opacity-50 grayscale-[0.2]'}`}>
                         <div className="flex items-start gap-3.5">
@@ -869,47 +853,6 @@ export default function Settings() {
                             value={emailNotifs.masterEnabled && emailNotifs.calendarEmail}
                             disabled={!emailNotifs.masterEnabled}
                             onChange={(val) => updateEmailNotifs('calendarEmail', val)}
-                          />
-                        </div>
-                      </div>
-
-                      {/* AI Report Email Control */}
-                      <div className={`flex flex-col justify-between p-5 rounded-2xl bg-[#000000] border border-[#27272B] gap-4 transition-all ${emailNotifs.masterEnabled ? 'hover:border-[#FFAB40]/40' : 'opacity-50 grayscale-[0.2]'}`}>
-                        <div className="flex items-start gap-3.5">
-                          <div className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#FFAB40]/10 text-[#FFAB40] flex-shrink-0 mt-0.5">
-                            <Bot size={18} />
-                          </div>
-                          <div className="space-y-1 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-bold text-white tracking-tight">AI Insights & Reports</span>
-                              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${emailNotifs.masterEnabled && emailNotifs.aiReportEmail ? 'bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30' : 'bg-[#27272B] text-[#94a3b8]'}`}>
-                                {emailNotifs.masterEnabled && emailNotifs.aiReportEmail ? 'Active' : 'Disabled'}
-                              </span>
-                            </div>
-                            <p className="text-xs text-[#cbd5e1] leading-relaxed">Sends GitHub repository commit summaries and AI analytics reports</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between pt-2 border-t border-[#1e1e24]">
-                          <button
-                            type="button"
-                            onClick={() => sendChannelTest('ai', handleSendDummyAIReport)}
-                            disabled={!emailNotifs.masterEnabled || !emailNotifs.aiReportEmail || sendingChannel.ai}
-                            className="text-[11px] py-1.5 px-3 rounded-xl flex items-center gap-1.5 transition-all font-semibold cursor-pointer"
-                            style={{
-                              background: 'rgba(255,171,64,0.1)',
-                              color: '#FFAB40',
-                              border: '1px solid rgba(255,171,64,0.25)',
-                              opacity: (!emailNotifs.masterEnabled || !emailNotifs.aiReportEmail) ? 0.35 : 1,
-                              cursor: (!emailNotifs.masterEnabled || !emailNotifs.aiReportEmail) ? 'not-allowed' : 'pointer'
-                            }}
-                          >
-                            {sendingChannel.ai ? <Loader2 size={12} className="animate-spin" /> : <Send size={11} />}
-                            <span>{sendingChannel.ai ? 'Sending Report...' : 'Send Test Report'}</span>
-                          </button>
-                          <Toggle
-                            value={emailNotifs.masterEnabled && emailNotifs.aiReportEmail}
-                            disabled={!emailNotifs.masterEnabled}
-                            onChange={(val) => updateEmailNotifs('aiReportEmail', val)}
                           />
                         </div>
                       </div>
@@ -1047,48 +990,77 @@ export default function Settings() {
                         </select>
                       </div>
 
-                      {/* Calendar Reminders Timing */}
-                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
-                        <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
-                          <Calendar size={16} className="text-[#4FC3F7]" />
-                          Calendar Event Lead Time
+                      {/* Calendar Reminders - Short-Term Alert (5 min to 12 hrs) */}
+                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3 hover:border-[#4FC3F7]/30 transition-all">
+                        <label className="text-sm font-bold text-white flex items-center justify-between tracking-tight">
+                          <span className="flex items-center gap-2">
+                            <Clock size={16} className="text-[#4FC3F7]" />
+                            Calendar Lead Time (Short-Term)
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#4FC3F7]/15 text-[#4FC3F7] border border-[#4FC3F7]/30">
+                            5 min – 12 hrs
+                          </span>
                         </label>
-                        <p className="text-xs text-[#cbd5e1] leading-relaxed">Lead time before event start time</p>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed">Alert time shortly before event starts</p>
                         <select
-                          value={emailNotifs.calendarReminderTiming || '15_min'}
-                          onChange={(e) => updateEmailNotifs('calendarReminderTiming', e.target.value)}
+                          value={emailNotifs.calendarLeadTimeShort || emailNotifs.calendarReminderTiming || '15_min'}
+                          onChange={(e) => {
+                            updateEmailNotifs({
+                              calendarLeadTimeShort: e.target.value,
+                              calendarReminderTiming: e.target.value
+                            });
+                          }}
                           className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all cursor-pointer"
                         >
-                          <option value="at_time">At exact event start time</option>
-                          <option value="15_min">15 minutes before</option>
+                          <option value="5_min">5 minutes before</option>
+                          <option value="10_min">10 minutes before</option>
+                          <option value="15_min">15 minutes before (Default)</option>
                           <option value="30_min">30 minutes before</option>
+                          <option value="45_min">45 minutes before</option>
                           <option value="1_hour">1 hour before</option>
-                          <option value="1_day">1 day before</option>
-                          <option value="2_days">2 days before</option>
-                          <option value="3_days">3 days before</option>
+                          <option value="2_hours">2 hours before</option>
+                          <option value="3_hours">3 hours before</option>
+                          <option value="6_hours">6 hours before</option>
+                          <option value="12_hours">12 hours before</option>
+                          <option value="disabled">None (Disabled)</option>
                         </select>
                       </div>
 
-                      {/* AI Analytics & Reports Frequency */}
-                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
-                        <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
-                          <Bot size={16} className="text-[#FFAB40]" />
-                          AI Analytics Report Schedule
+                      {/* Calendar Reminders - Advance Notice (1 to 7 days) */}
+                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3 hover:border-[#4FC3F7]/30 transition-all">
+                        <label className="text-sm font-bold text-white flex items-center justify-between tracking-tight">
+                          <span className="flex items-center gap-2">
+                            <Calendar size={16} className="text-[#4FC3F7]" />
+                            Calendar Lead Time (Advance Notice)
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30">
+                            1 – 7 days
+                          </span>
                         </label>
-                        <p className="text-xs text-[#cbd5e1] leading-relaxed">Automated report email schedule</p>
+                        <p className="text-xs text-[#cbd5e1] leading-relaxed">Advance notice days before event date</p>
                         <select
-                          value={emailNotifs.aiReportFreq || 'daily'}
-                          onChange={(e) => updateEmailNotifs('aiReportFreq', e.target.value)}
+                          value={emailNotifs.calendarLeadTimeDays || '1_day'}
+                          onChange={(e) => updateEmailNotifs('calendarLeadTimeDays', e.target.value)}
                           className="input text-xs font-medium w-full py-2.5 px-3.5 rounded-xl bg-[#161619] text-white tracking-wide border border-[#27272B] focus:border-[#4FC3F7] transition-all cursor-pointer"
                         >
-                          <option value="daily">1 time a day (Daily summary)</option>
-                          <option value="2_times_a_day">2 times a day</option>
-                          <option value="3_times_a_day">3 times a day</option>
-                          <option value="every_2_days">Every 2 days</option>
-                          <option value="every_3_days">Every 3 days</option>
-                          <option value="weekly">Weekly summary</option>
+                          <option value="1_day">1 day before event</option>
+                          <option value="2_days">2 days before event</option>
+                          <option value="3_days">3 days before event</option>
+                          <option value="4_days">4 days before event</option>
+                          <option value="5_days">5 days before event</option>
+                          <option value="6_days">6 days before event</option>
+                          <option value="7_days">7 days (1 week) before event</option>
+                          <option value="disabled">None (Disabled)</option>
                         </select>
                       </div>
+                    </div>
+
+                    {/* Multi-tier Reminder Notification Info Bar */}
+                    <div className="p-3.5 rounded-xl bg-[#161619] border border-[#27272B] flex items-center gap-2.5 text-xs text-[#cbd5e1]">
+                      <span className="w-2 h-2 rounded-full bg-[#4FC3F7] flex-shrink-0 animate-pulse"></span>
+                      <span>
+                        <strong className="text-white">Dual-tier Calendar Alerts:</strong> You will receive both the advance notice (1–7 days) and the final prompt reminder (5 min–12 hrs) at their respective scheduled times.
+                      </span>
                     </div>
                   </div>
                 </div>

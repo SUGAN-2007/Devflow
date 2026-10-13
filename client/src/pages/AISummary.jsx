@@ -54,24 +54,20 @@ export default function AISummary() {
 
   const getProviderToken = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
-    return session?.provider_token || '';
+    return session?.provider_token || localStorage.getItem('provider_token') || '';
   }, []);
 
   const fetchAiSummaryAll = useCallback(async () => {
     const token = await getProviderToken();
-    if (!token) {
-      setTokenMissing(true);
-      throw new Error('No GitHub token');
-    }
-    setTokenMissing(false);
+    setTokenMissing(!token);
 
     const [statsRes, heatmapRes, tasksData, habitsData, reportRes] = await Promise.all([
-      axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+      token ? axios.get(`${API_BASE_URL}/api/github/dashboard`, {
         headers: { 'x-provider-token': token }
-      }).catch(() => ({ data: {} })),
-      axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+      }).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
+      token ? axios.get(`${API_BASE_URL}/api/github/heatmap`, {
         headers: { 'x-provider-token': token }
-      }).catch(() => ({ data: { grid: [] } })),
+      }).catch(() => ({ data: { grid: [] } })) : Promise.resolve({ data: { grid: [] } }),
       store.apiGet('/api/tasks', () => store.getTasks()).catch(() => store.getTasks()),
       store.apiGet('/api/habits', () => store.getHabits()).catch(() => store.getHabits()),
       store.apiGet('/api/ai/report?type=daily', () => null).catch(() => null)
@@ -133,24 +129,25 @@ export default function AISummary() {
       setOpenrouterKeyMissing(false);
 
       const token = await getProviderToken();
-      if (!token) {
-        setTokenMissing(true);
-        setGenerating(false);
-        return;
+      setTokenMissing(!token);
+
+      let currentDb = dbData || {};
+      let currentGrid = heatmapGrid || [];
+
+      if (token) {
+        // Fetch fresh GitHub live data & heatmap
+        const [statsRes, heatmapRes] = await Promise.all([
+          axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+            headers: { 'x-provider-token': token }
+          }).catch(() => ({ data: dbData || {} })),
+          axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+            headers: { 'x-provider-token': token }
+          }).catch(() => ({ data: { grid: heatmapGrid } }))
+        ]);
+
+        currentDb = statsRes.data || currentDb;
+        currentGrid = heatmapRes.data?.grid || currentGrid;
       }
-
-      // Always fetch fresh GitHub live data & heatmap
-      const [statsRes, heatmapRes] = await Promise.all([
-        axios.get(`${API_BASE_URL}/api/github/dashboard`, {
-          headers: { 'x-provider-token': token }
-        }).catch(() => ({ data: dbData || {} })),
-        axios.get(`${API_BASE_URL}/api/github/heatmap`, {
-          headers: { 'x-provider-token': token }
-        }).catch(() => ({ data: { grid: heatmapGrid } }))
-      ]);
-
-      const currentDb = statsRes.data || {};
-      const currentGrid = heatmapRes.data?.grid || [];
 
       const res = await store.apiPost('/api/ai/report/generate', {
         type: 'daily',
@@ -300,7 +297,7 @@ export default function AISummary() {
           <button
             className="btn-primary flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl shadow-lg transition-all cursor-pointer"
             onClick={handleRegenerate}
-            disabled={generating || tokenMissing}
+            disabled={generating}
             style={{
               background: isGradient ? accent : solidAccent,
               color: isLightAccent ? '#000000' : '#ffffff',

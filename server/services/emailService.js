@@ -55,7 +55,7 @@ export async function sendEmail({ to = 'sugan.nerd@gmail.com', toName = 'Sugan',
 /**
  * Send Calendar Event Notification Email
  */
-export async function sendCalendarEventNotification(event, recipientEmail = 'sugan.nerd@gmail.com') {
+export async function sendCalendarEventNotification(event, recipientEmail = 'sugan.nerd@gmail.com', leadTimeLabel = '') {
   const title = event.title || 'New Event';
   const dateStr = event.event_date || 'Today';
   const timeStr = event.start_time ? (event.end_time ? `${event.start_time} - ${event.end_time}` : event.start_time) : 'All Day';
@@ -64,7 +64,7 @@ export async function sendCalendarEventNotification(event, recipientEmail = 'sug
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #0d0d0f; color: #e2e8f0; border-radius: 16px; overflow: hidden; border: 1px solid #27272b;">
       <div style="background: linear-gradient(135deg, #5E6AD2, #4FC3F7); padding: 24px; text-align: center;">
-        <h1 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 700;">📅 New Calendar Event Scheduled</h1>
+        <h1 style="color: #ffffff; margin: 0; font-size: 22px; font-weight: 700;">📅 Calendar Event Reminder</h1>
         <p style="color: rgba(255,255,255,0.85); margin: 6px 0 0 0; font-size: 13px;">GitLytics Calendar & Planner Notification</p>
       </div>
       <div style="padding: 24px;">
@@ -72,13 +72,19 @@ export async function sendCalendarEventNotification(event, recipientEmail = 'sug
           <h2 style="color: #4FC3F7; margin: 0 0 12px 0; font-size: 18px;">${title}</h2>
           <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
             <tr>
-              <td style="color: #64748b; padding: 6px 0; width: 100px; font-weight: 600;">Date:</td>
+              <td style="color: #64748b; padding: 6px 0; width: 120px; font-weight: 600;">Date:</td>
               <td style="color: #ffffff; padding: 6px 0;">${dateStr}</td>
             </tr>
             <tr>
               <td style="color: #64748b; padding: 6px 0; font-weight: 600;">Time:</td>
               <td style="color: #A5D6A7; padding: 6px 0;">${timeStr}</td>
             </tr>
+            ${leadTimeLabel ? `
+            <tr>
+              <td style="color: #64748b; padding: 6px 0; font-weight: 600;">Alert Timing:</td>
+              <td style="color: #4FC3F7; padding: 6px 0; font-weight: 600;">${leadTimeLabel}</td>
+            </tr>
+            ` : ''}
             <tr>
               <td style="color: #64748b; padding: 6px 0; font-weight: 600;">Details:</td>
               <td style="color: #cbd5e1; padding: 6px 0;">${desc}</td>
@@ -90,9 +96,13 @@ export async function sendCalendarEventNotification(event, recipientEmail = 'sug
     </div>
   `;
 
+  const subject = leadTimeLabel
+    ? `📅 Event Reminder (${leadTimeLabel}): ${title} (${dateStr})`
+    : `📅 Scheduled Event: ${title} (${dateStr})`;
+
   return sendEmail({
     to: recipientEmail,
-    subject: `📅 Scheduled Event: ${title} (${dateStr})`,
+    subject,
     htmlContent
   });
 }

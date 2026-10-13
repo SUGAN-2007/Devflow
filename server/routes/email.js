@@ -50,7 +50,7 @@ router.post('/send-test', async (req, res) => {
 
 // POST /api/email/send-dummy-calendar - Send dummy calendar reminder
 router.post('/send-dummy-calendar', async (req, res) => {
-  const { recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
+  const { recipientEmail = 'sugan.nerd@gmail.com', leadTimeShort = '15_min', leadTimeDays = '1_day' } = req.body;
   const dummyEvent = {
     title: 'Sprint Planning & Architecture Sync',
     event_date: '2026-08-27',
@@ -59,8 +59,12 @@ router.post('/send-dummy-calendar', async (req, res) => {
     description: 'Review Q3 roadmap, assign backend tasks, and align on API schema updates.'
   };
 
+  const shortLabel = leadTimeShort !== 'disabled' ? `${leadTimeShort.replace('_', ' ')} before` : 'short-term disabled';
+  const daysLabel = leadTimeDays !== 'disabled' ? `${leadTimeDays.replace('_', ' ')} before` : 'advance notice disabled';
+  const leadTimeLabel = `${shortLabel} & ${daysLabel}`;
+
   try {
-    const result = await sendCalendarEventNotification(dummyEvent, recipientEmail);
+    const result = await sendCalendarEventNotification(dummyEvent, recipientEmail, leadTimeLabel);
     if (result.success) {
       res.json({ success: true, message: `Dummy calendar reminder sent to ${recipientEmail}`, messageId: result.messageId, event: dummyEvent });
     } else {

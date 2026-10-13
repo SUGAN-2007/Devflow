@@ -7,8 +7,8 @@ const router = express.Router();
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
-// Free model — no cost, automatically routes to available free models
-const MODEL = 'openrouter/free';
+// Auto model — automatically selects optimal available model on OpenRouter
+const MODEL = 'openrouter/auto';
 
 async function getApiKeyForUser(req, customKey = null) {
   if (customKey && customKey.trim()) return customKey.trim();
@@ -65,6 +65,11 @@ function cleanAiResponse(rawContent) {
   // 2. Strip markdown code fence wrappers
   if (clean.startsWith('```')) {
     clean = clean.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+  }
+
+  // Filter out moderation model artifacts
+  if (/^user safety:\s*safe/i.test(clean)) {
+    return '';
   }
 
   // 3. If model emitted chain of thought meta-language like "We need to output...", "Potential output:", extract final message
