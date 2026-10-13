@@ -72,24 +72,33 @@ function cleanAiResponse(rawContent) {
     return '';
   }
 
-  // 3. If model emitted chain of thought meta-language like "We need to output...", "Potential output:", extract final message
-  const heyMatch = clean.match(/(?:(?:Potential (?:output|answer):|Here is (?:the insight|your summary):?)\s*)?["']?(Hey [A-Za-z0-9_ -]+,[\s\S]+?)(?:["']\s*(?:\.|$)|(?:\n\n|\n[A-Z]|$))/i);
-  if (heyMatch && heyMatch[1]) {
-    clean = heyMatch[1].trim();
-  } else if (/^we need to output/i.test(clean) || /^(thinking|thought):/i.test(clean) || /the instruction says/i.test(clean)) {
-    const quotedStrings = [...clean.matchAll(/"([^"]{30,})"/g)];
-    if (quotedStrings.length > 0) {
-      clean = quotedStrings[quotedStrings.length - 1][1].trim();
+  // 3. Strip meta-thought / self-reflection preambles if present
+  // e.g. "Let me analyze...", "Thinking:", "To write a...", "I will write...", "Looking at...", "Okay, I...", "Draft:"
+  if (/^(?:let me analyze|i need to|to write|first,|thinking:|okay,|looking at|based on the instructions|the user wants|format:|draft:|plan:|let's analyze)/i.test(clean)) {
+    // If there is an explicit Draft: "..." or Draft:\n... extract it
+    const draftMatch = clean.match(/(?:Draft|Final (?:response|output|summary)|Here is (?:the|your) (?:summary|report):?):\s*["']?([\s\S]+?)(?:["']\s*$|$)/i);
+    if (draftMatch && draftMatch[1]) {
+      clean = draftMatch[1].trim();
     } else {
       const paragraphs = clean.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
-      if (paragraphs.length > 1) {
-        clean = paragraphs[paragraphs.length - 1];
+      const filtered = paragraphs.filter(p => !/^(?:let me|i need|to write|first,|thinking:|okay,|looking at|based on|the user|format:|plan:|draft:|word count)/i.test(p));
+      if (filtered.length > 0) {
+        clean = filtered.join('\n\n').trim();
       }
     }
   }
 
-  // 4. Strip outer quotes if any
-  clean = clean.replace(/^["']|["']$/g, '').trim();
+  // 4. Strip trailing word count checks or meta commentary
+  clean = clean.replace(/(?:\n\s*|\s+)(?:word count check|word count:|sentence \d+:|word count check:.*)[\s\S]*$/i, '').trim();
+
+  // 5. Strip prompt placeholder bracket artifacts like [feedback on...] or [1-2 high-impact...]
+  clean = clean.replace(/\[(?:feedback on|0 of \d+|1-2 high-impact|inspiring sentence)[\s\S]*?\]/gi, '').trim();
+
+  // 6. Remove any residual 'Productivity:', 'Habits:', 'Recommendation:' labels to keep text smooth
+  clean = clean.replace(/[-*•]?\s*\*\*(?:Productivity|Habits|Recommendation|Recommendations|Velocity):\*\*\s*/gi, '').trim();
+
+  // 7. Strip outer quotes if any
+  clean = clean.replace(/^["']+|["']+$/g, '').trim();
 
   return clean;
 }
@@ -643,35 +652,31 @@ router.post('/report/generate', authMiddleware, async (req, res) => {
     const recentActivity = (activity || []).slice(0, 5).map(a => `- ${a.text || ''} (${a.repo || ''})`).filter(Boolean).join('\n');
 
     const prompt = type === 'daily'
-      ? `GitLytics AI: Write a concise, motivating daily developer productivity report for ${username}.
+      ? `GitLytics AI: Write a concise, motivating daily developer productivity summary for ${username}.
 Metrics today:
 - Commits pushed today: ${actualCommitsToday}
 - Tasks completed today: ${actualTasksDone} (Pending backlog: ${actualTasksPending})
 - Habits logged today: ${actualHabitsDone} (Total routines: ${totalHabitsCount})
 ${recentActivity ? `Recent activity:\n${recentActivity}` : ''}
 
-Format strictly as:
-[1 inspiring sentence summarizing today's exact momentum based on ${actualCommitsToday} commit(s) pushed and ${actualTasksDone} task(s) done]
-- **Productivity:** [Specific feedback analyzing the ${actualCommitsToday} commit(s) pushed and ${actualTasksDone} task(s) done. If 0 tasks completed today, give practical encouragement to pick up a pending task.]
-- **Habits:** [Feedback on ${actualHabitsDone} habits logged today out of ${totalHabitsCount} active routines.]
-- **Recommendation:** [1-2 high-impact technical recommendations for the next session.]
+Instructions:
+Write 2-3 concise, cohesive sentences summarizing today's development momentum, code commits, and actionable priorities for the next coding session.
 
-Rules:
-- Strictly adhere to the numbers: Commits: ${actualCommitsToday}, Tasks Done: ${actualTasksDone}, Habits Logged: ${actualHabitsDone}. Never hallucinate higher or lower numbers.
-- Keep under 130 words total. Be direct, technical, and motivating.
-- Do NOT output preamble, markdown fences, titles like 'Daily Productivity Report', or raw quotes.`
+CRITICAL RULES:
+1. Do NOT use section headers, bullet points, or labels (DO NOT write 'Productivity:', DO NOT write 'Habits:', DO NOT write 'Recommendation:'). Write only smooth, cohesive sentences.
+2. Strictly reflect the exact numbers: Commits: ${actualCommitsToday}, Tasks Done: ${actualTasksDone}, Habits: ${actualHabitsDone}. Never hallucinate higher or lower numbers.
+3. Respond ONLY with the final summary message for the developer. Do NOT include any analysis notes, thinking steps, drafts, template brackets, word counts, or preamble. Start directly with the text. Keep under 120 words total.`
       : `GitLytics AI: Write a weekly developer productivity summary for ${username}.
 Metrics: Commits today: ${actualCommitsToday}, Tasks done today: ${actualTasksDone}, Pending tasks: ${actualTasksPending}, Habits logged: ${actualHabitsDone}.
-Format:
-- **Velocity:** [Code delivery & commit pace analysis based on ${actualCommitsToday} commits]
-- **Habits:** [Consistency and routine execution based on ${actualHabitsDone} habits]
-- **Top Achievement:** [Key milestone or technical win]
-- **Next Week Focus:** [Strategic engineering priorities]
-Rules: Under 180 words, no quotes or titles.`;
+Write 3-4 natural sentences evaluating weekly code delivery, routine consistency, and top engineering priorities.
+Do NOT use bullet points, labels, or section headers. Plain cohesive text only under 150 words.`;
 
     const apiKey = await getApiKeyForUser(req);
     const content = await callOpenRouter([
-      { role: 'system', content: 'You are GitLytics AI, an encouraging and insightful developer productivity assistant.' },
+      {
+        role: 'system',
+        content: 'You are GitLytics AI, an encouraging and insightful developer productivity assistant. You write concise, high-impact summaries directly to the developer without headers, bullet lists, or meta-thinking.'
+      },
       { role: 'user', content: prompt }
     ], 500, 0.2, apiKey);
 
