@@ -1,0 +1,21 @@
+{
+  "name": "gitlytics",
+  "version": "1.0.0",
+  "description": "**Gitlytics** is an all-in-one developer productivity dashboard that combines GitHub analytics with personal productivity tools — tasks, notes, habits, calendar, and AI-powered insights — in a single, beautifully designed workspace.",
+  "main": "index.js",
+  "scripts": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SUGAN-2007/Gitlytics.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/SUGAN-2007/Gitlytics/issues"
+  },
+  "homepage": "https://github.com/SUGAN-2007/Gitlytics#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.64.0",
+    "@types/node": "^26.6.5"
+  }
+}

@@ -49,16 +49,17 @@ router.post('/', authMiddleware, async (req, res) => {
       const notifPrefs = userSettings?.email_notifications || {};
       const masterEnabled = notifPrefs.masterEnabled !== false;
       const calendarEnabled = notifPrefs.calendarEmail !== false;
-      const targetEmail = notifPrefs.targetEmail || req.user?.email || 'sugan.nerd@gmail.com';
+      const targetEmail = notifPrefs.targetEmail || req.user?.email;
 
-      if (masterEnabled && calendarEnabled) {
+      if (targetEmail && masterEnabled && calendarEnabled) {
         sendCalendarEventNotification(data, targetEmail)
           .catch(e => console.warn('Failed to send calendar email notification:', e.message));
       }
     } catch (prefErr) {
-      // Default to sending if settings lookup fails
-      sendCalendarEventNotification(data, req.user?.email || 'sugan.nerd@gmail.com')
-        .catch(e => console.warn('Failed to send calendar email notification:', e.message));
+      if (req.user?.email) {
+        sendCalendarEventNotification(data, req.user.email)
+          .catch(e => console.warn('Failed to send calendar email notification:', e.message));
+      }
     }
 
     res.status(201).json(data);

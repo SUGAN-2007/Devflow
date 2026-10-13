@@ -12,11 +12,14 @@ const router = express.Router();
 
 // POST /api/email/send-test - Send test connection email
 router.post('/send-test', async (req, res) => {
-  const { recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
+  const { recipientEmail } = req.body;
+  if (!recipientEmail) {
+    return res.status(400).json({ success: false, error: 'recipientEmail is required' });
+  }
   try {
     const result = await sendEmail({
       to: recipientEmail,
-      toName: 'Sugan',
+      toName: 'Developer',
       subject: 'GitLytics - Brevo Email Connection Verification',
       htmlContent: `
         <div style="font-family: -apple-system, sans-serif; max-width: 500px; margin: 0 auto; background: #0d0d0f; color: #e2e8f0; border-radius: 14px; padding: 24px; border: 1px solid #27272b;">
@@ -50,7 +53,10 @@ router.post('/send-test', async (req, res) => {
 
 // POST /api/email/send-dummy-calendar - Send dummy calendar reminder
 router.post('/send-dummy-calendar', async (req, res) => {
-  const { recipientEmail = 'sugan.nerd@gmail.com', leadTimeShort = '15_min', leadTimeDays = '1_day' } = req.body;
+  const { recipientEmail, leadTimeShort = '15_min', leadTimeDays = '1_day' } = req.body;
+  if (!recipientEmail) {
+    return res.status(400).json({ success: false, error: 'recipientEmail is required' });
+  }
   const dummyEvent = {
     title: 'Sprint Planning & Architecture Sync',
     event_date: '2026-08-27',
@@ -78,7 +84,10 @@ router.post('/send-dummy-calendar', async (req, res) => {
 
 // POST /api/email/send-dummy-task - Send dummy task reminder
 router.post('/send-dummy-task', async (req, res) => {
-  const { recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
+  const { recipientEmail } = req.body;
+  if (!recipientEmail) {
+    return res.status(400).json({ success: false, error: 'recipientEmail is required' });
+  }
   const dummyTask = {
     title: 'Deploy Brevo Email Notification Microservice',
     due_date: '2026-08-28',
@@ -101,7 +110,10 @@ router.post('/send-dummy-task', async (req, res) => {
 
 // POST /api/email/send-habit-reminder - Send habit tracker fill reminder
 router.post('/send-habit-reminder', async (req, res) => {
-  const { recipientEmail = 'sugan.nerd@gmail.com', habits = [], completedCount, totalCount } = req.body;
+  const { recipientEmail, habits = [], completedCount, totalCount } = req.body;
+  if (!recipientEmail) {
+    return res.status(400).json({ success: false, error: 'recipientEmail is required' });
+  }
 
   // If custom habits passed, use them; otherwise construct default dummy habits list
   const habitsList = habits.length > 0 ? habits : [
@@ -136,7 +148,10 @@ router.post('/send-habit-reminder', async (req, res) => {
 
 // POST /api/email/send-github-report - Send GitHub activity report
 router.post('/send-github-report', async (req, res) => {
-  const { username = 'Developer', profile = {}, repos = [], commits = [], summary = '', recipientEmail = 'sugan.nerd@gmail.com' } = req.body;
+  const { username = 'Developer', profile = {}, repos = [], commits = [], summary = '', recipientEmail } = req.body;
+  if (!recipientEmail) {
+    return res.status(400).json({ success: false, error: 'recipientEmail is required' });
+  }
   try {
     const result = await sendGitHubReportNotification({
       username,

@@ -157,7 +157,7 @@ export default function Settings() {
     tasksEmail: true,
     calendarEmail: true,
     habitReminderEmail: true,
-    targetEmail: 'sugan.nerd@gmail.com',
+    targetEmail: '',
     taskReminderFreq: '1_day_before',
     habitReminderFreq: '1_a_day',
     calendarLeadTimeShort: '15_min',
@@ -184,9 +184,11 @@ export default function Settings() {
   };
 
   // Brevo email test state
-  const [testEmailAddress, setTestEmailAddress] = useState(() => emailNotifs.targetEmail || 'sugan.nerd@gmail.com');
+  const [testEmailAddress, setTestEmailAddress] = useState(() => emailNotifs.targetEmail || '');
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [sendingChannel, setSendingChannel] = useState({});
+
+  const getRecipientEmail = () => (ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || '').trim();
 
   const sendChannelTest = async (channelKey, handlerFn) => {
     setSendingChannel((p) => ({ ...p, [channelKey]: true }));
@@ -198,11 +200,15 @@ export default function Settings() {
   };
 
   const handleSendTestEmail = async () => {
+    const recipient = getRecipientEmail();
+    if (!recipient) {
+      setToast({ msg: 'Please enter or connect a recipient email address first.', type: 'error' });
+      return;
+    }
     setSendingTestEmail(true);
-    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
     try {
       const res = await store.apiPost('/api/email/send-test', {
-        recipientEmail: recipient.trim()
+        recipientEmail: recipient
       });
       if (res?.success) {
         setToast({ msg: `Connection verified! Test email sent to ${recipient}`, type: 'success' });
@@ -219,7 +225,11 @@ export default function Settings() {
   };
 
   const handleSendDummyCalendar = async () => {
-    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = getRecipientEmail();
+    if (!recipient) {
+      setToast({ msg: 'Please enter or connect a recipient email address first.', type: 'error' });
+      return;
+    }
     try {
       const res = await store.apiPost('/api/email/send-dummy-calendar', {
         recipientEmail: recipient,
@@ -238,7 +248,11 @@ export default function Settings() {
   };
 
   const handleSendDummyTask = async () => {
-    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = getRecipientEmail();
+    if (!recipient) {
+      setToast({ msg: 'Please enter or connect a recipient email address first.', type: 'error' });
+      return;
+    }
     try {
       const res = await store.apiPost('/api/email/send-dummy-task', { recipientEmail: recipient });
       if (res?.success) {
@@ -253,7 +267,11 @@ export default function Settings() {
   };
 
   const handleSendDummyHabit = async () => {
-    const recipient = ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'sugan.nerd@gmail.com';
+    const recipient = getRecipientEmail();
+    if (!recipient) {
+      setToast({ msg: 'Please enter or connect a recipient email address first.', type: 'error' });
+      return;
+    }
     try {
       const res = await store.apiPost('/api/email/send-habit-reminder', { recipientEmail: recipient });
       if (res?.success) {
@@ -928,7 +946,7 @@ export default function Settings() {
                             </span>
                           </div>
                           <p className="text-sm font-semibold text-white truncate font-mono">
-                            {ghProfile?.email || emailNotifs.targetEmail || 'sugan.nerd@gmail.com'}
+                            {ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'No email connected'}
                           </p>
                         </div>
                       </div>

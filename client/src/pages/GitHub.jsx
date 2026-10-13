@@ -5,6 +5,7 @@ import TopBar from '../components/TopBar';
 import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
 import { store } from '../store';
+import { supabase } from '../supabase';
 import SyncIndicator from '../components/SyncIndicator';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
@@ -81,16 +82,25 @@ export default function GitHubAnalytics() {
         const settings = await store.apiGet('/api/settings').catch(() => ({}));
         summaryText = settings?.ai_summary || '';
       }
+
+      const userRes = await supabase.auth.getUser();
+      const targetEmail = profile?.email || userRes?.data?.user?.email;
+      if (!targetEmail) {
+        setEmailToast('No email address found for your account.');
+        setTimeout(() => setEmailToast(null), 4000);
+        return;
+      }
+
       const res = await axios.post(`${API_BASE_URL}/api/email/send-github-report`, {
         username: profile?.username || 'Developer',
         profile,
         repos,
         commits,
         summary: summaryText,
-        recipientEmail: 'sugan.nerd@gmail.com'
+        recipientEmail: targetEmail
       });
       if (res.data?.success) {
-        setEmailToast('GitHub activity report sent to sugan.nerd@gmail.com!');
+        setEmailToast(`GitHub activity report sent to ${targetEmail}!`);
         setTimeout(() => setEmailToast(null), 4000);
       }
     } catch (err) {
@@ -114,7 +124,7 @@ export default function GitHubAnalytics() {
               onClick={handleSendEmailReport}
               disabled={sendingEmail}
               className="btn-secondary flex items-center gap-2 text-xs py-2 px-3 border border-[#A5D6A7]/30 bg-[#A5D6A7]/10 text-[#A5D6A7] hover:bg-[#A5D6A7]/20 cursor-pointer"
-              title="Send report email to sugan.nerd@gmail.com"
+              title={profile?.email ? `Send report email to ${profile.email}` : "Send report email"}
             >
               <Mail size={14} className={sendingEmail ? 'animate-spin' : ''} />
               <span>{sendingEmail ? 'Sending...' : 'Email Report'}</span>

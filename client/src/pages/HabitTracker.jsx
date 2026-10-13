@@ -808,15 +808,23 @@ export default function HabitTracker2() {
       }));
       const completedCount = habitsStatus.filter(h => h.done).length;
 
+      const userRes = await supabase.auth.getUser();
+      const targetEmail = userRes?.data?.user?.email;
+      if (!targetEmail) {
+        setHabitToast('No email address found for your account.');
+        setTimeout(() => setHabitToast(null), 4000);
+        return;
+      }
+
       const res = await store.apiPost('/api/email/send-habit-reminder', {
-        recipientEmail: 'sugan.nerd@gmail.com',
+        recipientEmail: targetEmail,
         habits: habitsStatus,
         completedCount,
         totalCount: habits.length
       });
 
       if (res.success) {
-        setHabitToast('Daily habit reminder email sent to sugan.nerd@gmail.com!');
+        setHabitToast(`Daily habit reminder email sent to ${targetEmail}!`);
         setTimeout(() => setHabitToast(null), 4000);
       }
     } catch (err) {
@@ -850,7 +858,7 @@ export default function HabitTracker2() {
               disabled={sendingHabitReminder}
               className="btn-secondary text-[11px] sm:text-xs px-2.5 sm:px-3 py-1.5 flex items-center gap-1.5 whitespace-nowrap cursor-pointer" 
               style={{ background: 'rgba(79,195,247,0.15)', color: T.cy, border: `1px solid ${T.cy}40` }}
-              title="Send daily habit fill reminder to sugan.nerd@gmail.com"
+              title="Send daily habit fill reminder email"
             >
               <Zap size={13} className={sendingHabitReminder ? 'animate-spin' : ''} />
               <span>{sendingHabitReminder ? 'Sending...' : 'Email Reminder'}</span>

@@ -58,16 +58,17 @@ router.post('/', authMiddleware, async (req, res) => {
       const notifPrefs = userSettings?.email_notifications || {};
       const masterEnabled = notifPrefs.masterEnabled !== false;
       const tasksEnabled = notifPrefs.tasksEmail !== false;
-      const targetEmail = notifPrefs.targetEmail || req.user?.email || 'sugan.nerd@gmail.com';
+      const targetEmail = notifPrefs.targetEmail || req.user?.email;
 
-      if (masterEnabled && tasksEnabled) {
+      if (targetEmail && masterEnabled && tasksEnabled) {
         sendTaskNotification(data, targetEmail)
           .catch(e => console.warn('Failed to send task email notification:', e.message));
       }
     } catch (prefErr) {
-      // Default to sending if settings lookup fails
-      sendTaskNotification(data, req.user?.email || 'sugan.nerd@gmail.com')
-        .catch(e => console.warn('Failed to send task email notification:', e.message));
+      if (req.user?.email) {
+        sendTaskNotification(data, req.user.email)
+          .catch(e => console.warn('Failed to send task email notification:', e.message));
+      }
     }
 
     // Silently index into RAG — non-blocking

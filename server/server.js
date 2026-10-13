@@ -96,7 +96,24 @@ app.get('/api/health', (req, res) => {
 });
 app.get('/', (req, res) => {
   res.json({ message: 'Hi, I am Gitlytics' });
-})
+});
+
+// 404 Handler for unhandled routes
+app.use((req, res, next) => {
+  res.status(404).json({ error: `Not found: ${req.method} ${req.originalUrl}` });
+});
+
+// Global Express Error Handler
+app.use((err, req, res, next) => {
+  console.error('[Unhandled Express Error]:', err);
+  const statusCode = err.status || err.statusCode || 500;
+  res.status(statusCode).json({
+    error: statusCode === 500 && process.env.NODE_ENV === 'production'
+      ? 'Internal server error'
+      : err.message || 'An unexpected error occurred'
+  });
+});
+
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });

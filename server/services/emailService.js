@@ -6,10 +6,15 @@ const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 /**
  * Generic email sender function using Brevo REST API v3
  */
-export async function sendEmail({ to = 'sugan.nerd@gmail.com', toName = 'Sugan', subject, htmlContent, textContent }) {
+export async function sendEmail({ to, toName = 'Developer', subject, htmlContent, textContent }) {
   const apiKey = process.env.BREVO_API?.trim() || process.env.BREVO_API_KEY?.trim();
-  const senderEmail = process.env.BREVO_SENDER_MAIL?.trim() || 'developer.sugan@gmail.com';
-  const senderName = process.env.BREVO_SENDER_NAME?.trim() || 'Gitlytics';
+  const senderEmail = process.env.BREVO_SENDER_MAIL?.trim() || 'notifications@gitlytics.app';
+  const senderName = process.env.BREVO_SENDER_NAME?.trim() || 'GitLytics';
+
+  if (!to) {
+    console.warn('[Brevo] Cannot send email: recipient address is required.');
+    return { success: false, error: 'Recipient email address is required' };
+  }
 
   if (!apiKey) {
     console.warn('BREVO_API is not configured in server environment.');
@@ -55,7 +60,10 @@ export async function sendEmail({ to = 'sugan.nerd@gmail.com', toName = 'Sugan',
 /**
  * Send Calendar Event Notification Email
  */
-export async function sendCalendarEventNotification(event, recipientEmail = 'sugan.nerd@gmail.com', leadTimeLabel = '') {
+export async function sendCalendarEventNotification(event, recipientEmail, leadTimeLabel = '') {
+  if (!recipientEmail) {
+    return { success: false, error: 'Recipient email address is required' };
+  }
   const title = event.title || 'New Event';
   const dateStr = event.event_date || 'Today';
   const timeStr = event.start_time ? (event.end_time ? `${event.start_time} - ${event.end_time}` : event.start_time) : 'All Day';
@@ -110,7 +118,10 @@ export async function sendCalendarEventNotification(event, recipientEmail = 'sug
 /**
  * Send Task Notification Email
  */
-export async function sendTaskNotification(task, recipientEmail = 'sugan.nerd@gmail.com') {
+export async function sendTaskNotification(task, recipientEmail) {
+  if (!recipientEmail) {
+    return { success: false, error: 'Recipient email address is required' };
+  }
   const title = task.title || 'New Task';
   const dueDate = task.due_date || task.dueDate || 'Today';
   const priority = (task.priority || 'medium').toUpperCase();
@@ -157,7 +168,10 @@ export async function sendTaskNotification(task, recipientEmail = 'sugan.nerd@gm
 /**
  * Send Habit Tracker Daily Reminder Email
  */
-export async function sendHabitReminderNotification({ habits = [], completedCount = 0, totalCount = 0, recipientEmail = 'sugan.nerd@gmail.com' }) {
+export async function sendHabitReminderNotification({ habits = [], completedCount = 0, totalCount = 0, recipientEmail }) {
+  if (!recipientEmail) {
+    return { success: false, error: 'Recipient email address is required' };
+  }
   const habitItemsHtml = habits.map(h => `
     <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #161619; border: 1px solid #27272b; border-radius: 8px; margin-bottom: 8px;">
       <span style="color: #ffffff; font-size: 14px; font-weight: 600;">${h.emoji || '⭐'} ${h.name}</span>
@@ -199,7 +213,10 @@ export async function sendHabitReminderNotification({ habits = [], completedCoun
 /**
  * Send GitHub Analytics Report Email
  */
-export async function sendGitHubReportNotification({ username = 'Developer', repos = [], commits = [], summary = '', recipientEmail = 'sugan.nerd@gmail.com' }) {
+export async function sendGitHubReportNotification({ username = 'Developer', repos = [], commits = [], summary = '', recipientEmail }) {
+  if (!recipientEmail) {
+    return { success: false, error: 'Recipient email address is required' };
+  }
   const repoListHtml = repos.slice(0, 5).map(r => `
     <tr style="border-bottom: 1px solid #27272b;">
       <td style="padding: 10px; color: #4FC3F7; font-weight: 600;">${r.name}</td>
