@@ -12,21 +12,28 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
-// CORS configuration — defaults cover all common Vite/React dev server ports
+// CORS configuration — defaults cover all common Vite/React dev server ports & Vercel
 const allowedOrigins = process.env.CLIENT_ORIGIN
   ? process.env.CLIENT_ORIGIN.split(',').map(o => o.trim())
   : [
-      'http://localhost:3000',
-      'http://localhost:3010',
-      'http://localhost:4173',
-      'http://localhost:5173',
-      'http://localhost:8080',
-    ];
+    'http://localhost:3000',
+    'http://localhost:3010',
+    'http://localhost:4173',
+    'http://localhost:5173',
+    'http://localhost:8080',
+  ];
 
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (like mobile apps, curl, server-to-server)
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    if (!origin) return callback(null, true);
+
+    if (
+      allowedOrigins.includes('*') ||
+      allowedOrigins.includes(origin) ||
+      origin.endsWith('.vercel.app') ||
+      /^https?:\/\/localhost(:\d+)?$/.test(origin)
+    ) {
       return callback(null, true);
     }
     return callback(new Error(`Origin ${origin} not allowed by CORS`));
@@ -87,7 +94,9 @@ app.use('/api/email', emailRoutes);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'GitLytics API is running' });
 });
-
+app.get('/', (req, res) => {
+  res.json({ message: 'Hi, I am Gitlytics' });
+})
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
