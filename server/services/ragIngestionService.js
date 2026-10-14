@@ -79,7 +79,7 @@ function chunkCommit(commit, repoName) {
 
 // ── UPSERT SINGLE CHUNK ──────────────────────────────────────────────────────
 
-async function upsertEmbedding(userId, chunk) {
+async function upsertEmbedding(userId, chunk, customApiKey = null) {
   // Skip if already embedded — SHA / ID-based deduplication
   const { data: existing } = await supabase
     .from('git_knowledge_embeddings')
@@ -91,7 +91,7 @@ async function upsertEmbedding(userId, chunk) {
 
   if (existing) return { skipped: true };
 
-  const embedding = await generateEmbedding(chunk.content);
+  const embedding = await generateEmbedding(chunk.content, customApiKey, userId);
 
   const { error } = await supabase
     .from('git_knowledge_embeddings')
@@ -114,15 +114,15 @@ async function upsertEmbedding(userId, chunk) {
 /**
  * Embed a single note. Call as: syncNote(userId, note).catch(console.error)
  */
-export async function syncNote(userId, note) {
-  return upsertEmbedding(userId, chunkNote(note));
+export async function syncNote(userId, note, customApiKey = null) {
+  return upsertEmbedding(userId, chunkNote(note), customApiKey);
 }
 
 /**
  * Embed a single task. Call as: syncTask(userId, task).catch(console.error)
  */
-export async function syncTask(userId, task) {
-  return upsertEmbedding(userId, chunkTask(task));
+export async function syncTask(userId, task, customApiKey = null) {
+  return upsertEmbedding(userId, chunkTask(task), customApiKey);
 }
 
 /**
@@ -132,11 +132,12 @@ export async function syncTask(userId, task) {
  * @param {string}   userId
  * @param {object[]} commits  — raw GitHub commit objects (from /commits route)
  * @param {string}   repoName — full_name e.g. "owner/repo"
+ * @param {string}   [customApiKey]
  */
-export async function syncCommits(userId, commits, repoName) {
+export async function syncCommits(userId, commits, repoName, customApiKey = null) {
   for (const commit of commits) {
     try {
-      await upsertEmbedding(userId, chunkCommit(commit, repoName));
+      await upsertEmbedding(userId, chunkCommit(commit, repoName), customApiKey);
     } catch (err) {
       // Log per-commit failures but continue the batch
       console.warn(`[RAG] Failed to embed commit ${commit.sha?.substring(0, 7)}:`, err.message);

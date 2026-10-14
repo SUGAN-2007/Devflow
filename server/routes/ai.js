@@ -169,13 +169,15 @@ Recent GitHub activity:
 ${recentActivity}
 `.trim();
 
+    const apiKey = await getApiKeyForUser(req);
+
     // Silently retrieve personalised RAG context from the user's indexed history.
     let ragContext = '';
     try {
       const chunks = await retrieveContext(
         req.user.id,
         'commits tasks notes productivity work completed',
-        { matchCount: 5 }
+        { matchCount: 5, apiKey }
       );
       ragContext = formatContextForPrompt(chunks);
     } catch (ragErr) {
@@ -202,7 +204,6 @@ CRITICAL RULES:
       },
     ];
 
-    const apiKey = await getApiKeyForUser(req);
     const summary = await callOpenRouter(messages, 1000, 0.1, apiKey);
 
     // Save generated summary to settings table

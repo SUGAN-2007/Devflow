@@ -26,9 +26,10 @@ export async function retrieveContext(userId, query, options = {}) {
     matchThreshold = DEFAULT_THRESHOLD,
     sourceType     = null,
     repoName       = null,
+    apiKey         = null,
   } = options;
 
-  const queryEmbedding = await generateEmbedding(query);
+  const queryEmbedding = await generateEmbedding(query, apiKey, userId);
 
   const { data, error } = await supabase.rpc('match_git_knowledge', {
     query_embedding:    queryEmbedding,

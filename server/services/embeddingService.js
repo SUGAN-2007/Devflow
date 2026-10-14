@@ -2,19 +2,46 @@
 // Wraps the OpenRouter embeddings API.
 // Uses native fetch — no additional npm packages required.
 
+import { supabase } from '../supabase.js';
+
 const OPENROUTER_EMBEDDINGS_URL = 'https://openrouter.ai/api/v1/embeddings';
 const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || 'BAAI/bge-large-en-v1.5';
 
 /**
  * Generate a 1536-dim embedding vector for a single text string.
- * Reuses the existing OPENROUTER_API_KEY already configured in .env.
- * Throws if the key is missing or the API call fails.
+ * Resolves API key using customApiKey, or loads the user's stored OpenRouter key from DB settings by userId,
+ * or falls back to OPENROUTER_API_KEY from .env.
  *
  * @param {string} text
+ * @param {string} [customApiKey]
+ * @param {string} [userId]
  * @returns {Promise<number[]>} 1536-dim float array
  */
-export async function generateEmbedding(text) {
-  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+export async function generateEmbedding(text, customApiKey = null, userId = null) {
+  let apiKey = (customApiKey || '').trim();
+
+  // If no explicit key passed, look up the user's key in the settings table by userId
+  if (!apiKey && userId && userId !== 'anon') {
+    try {
+      const { data } = await supabase
+        .from('settings')
+        .select('openrouter_api_key')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (data?.openrouter_api_key?.trim()) {
+        apiKey = data.openrouter_api_key.trim();
+      }
+    } catch (dbErr) {
+      console.warn(`[RAG] Failed to fetch OpenRouter key for user ${userId}:`, dbErr.message);
+    }
+  }
+
+  // Fallback to server environment variable
+  if (!apiKey) {
+    apiKey = process.env.OPENROUTER_API_KEY?.trim() || '';
+  }
+
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not set — cannot generate embedding.');
   }

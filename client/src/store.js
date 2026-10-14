@@ -33,12 +33,38 @@ const KEYS = {
 const memoryCache = new Map();
 
 function read(key) {
-  return memoryCache.get(key) ?? null;
+  if (memoryCache.has(key)) {
+    return memoryCache.get(key);
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const stored = localStorage.getItem(key);
+      if (stored !== null && stored !== undefined) {
+        try {
+          const parsed = JSON.parse(stored);
+          memoryCache.set(key, parsed);
+          return parsed;
+        } catch {
+          memoryCache.set(key, stored);
+          return stored;
+        }
+      }
+    }
+  } catch {}
+  return null;
 }
 
 function write(key, value) {
   try {
     memoryCache.set(key, value);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (value === null || value === undefined || value === '') {
+        localStorage.removeItem(key);
+      } else {
+        const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+        localStorage.setItem(key, serialized);
+      }
+    }
     window.dispatchEvent(new CustomEvent('devflow_data_change', { detail: { key, value } }));
     window.dispatchEvent(new StorageEvent('storage', { key }));
   } catch (e) {
@@ -99,11 +125,38 @@ export const store = {
     }
   },
 
-  // OpenRouter Key storage helper (stores in memory and persists to DB settings)
-  getOpenRouterKey: () => read(KEYS.openrouterKey) || '',
+  // OpenRouter Key storage helper (stores in memory and persists to localStorage and DB settings)
+  getOpenRouterKey: () => {
+    const mem = memoryCache.get(KEYS.openrouterKey);
+    if (mem && typeof mem === 'string') return mem;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const local = localStorage.getItem(KEYS.openrouterKey);
+        if (local) {
+          memoryCache.set(KEYS.openrouterKey, local);
+          return local;
+        }
+      }
+    } catch {}
+    return '';
+  },
   setOpenRouterKey: (key) => {
     const cleanKey = (key || '').trim();
-    write(KEYS.openrouterKey, cleanKey);
+    memoryCache.set(KEYS.openrouterKey, cleanKey);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        if (cleanKey) {
+          localStorage.setItem(KEYS.openrouterKey, cleanKey);
+          localStorage.setItem('openrouter_key_prompt_dismissed', 'true');
+        } else {
+          localStorage.removeItem(KEYS.openrouterKey);
+        }
+      }
+      window.dispatchEvent(new CustomEvent('devflow_data_change', { detail: { key: KEYS.openrouterKey, value: cleanKey } }));
+      window.dispatchEvent(new StorageEvent('storage', { key: KEYS.openrouterKey }));
+    } catch (e) {
+      console.warn('Failed to persist OpenRouter key to localStorage:', e);
+    }
     // Persist directly to DB settings
     store.apiPost('/api/settings', { openrouterApiKey: cleanKey || null }).catch(() => {});
   },

@@ -59,7 +59,7 @@ export default function OpenRouterKeyModal({ isOpen, onClose, onSaveSuccess }) {
         console.warn('Could not sync key to server settings DB:', err.message);
       }
 
-      sessionStorage.setItem('openrouter_key_prompt_dismissed', 'true');
+      localStorage.setItem('openrouter_key_prompt_dismissed', 'true');
       if (onSaveSuccess) onSaveSuccess(cleanKey);
       onClose();
 
@@ -74,7 +74,7 @@ export default function OpenRouterKeyModal({ isOpen, onClose, onSaveSuccess }) {
   };
 
   const handleSkip = () => {
-    sessionStorage.setItem('openrouter_key_prompt_dismissed', 'true');
+    localStorage.setItem('openrouter_key_prompt_dismissed', 'true');
     onClose();
   };
 

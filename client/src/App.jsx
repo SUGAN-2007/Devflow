@@ -134,37 +134,53 @@ function RequireAuth() {
   const [showKeyModal, setShowKeyModal] = useState(false);
 
   useEffect(() => {
-    // Check active session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session?.provider_token) {
-        localStorage.setItem('provider_token', session.provider_token);
+    async function checkKeyAndSession(activeSession) {
+      if (!activeSession) return;
+      if (activeSession.provider_token) {
+        localStorage.setItem('provider_token', activeSession.provider_token);
       }
-      if (session) {
-        const hasKey = !!store.getOpenRouterKey();
-        const dismissed = sessionStorage.getItem('openrouter_key_prompt_dismissed') === 'true';
-        if (!hasKey && !dismissed) {
-          setShowKeyModal(true);
+
+      let hasKey = !!store.getOpenRouterKey();
+
+      // If key is not in localStorage or memory, query DB settings by user session
+      if (!hasKey) {
+        try {
+          const res = await axios.get(`${API_BASE_URL}/api/settings`, {
+            headers: { 'Authorization': `Bearer ${activeSession.access_token}` }
+          });
+          if (res.data?.openrouter_api_key) {
+            store.setOpenRouterKey(res.data.openrouter_api_key);
+            hasKey = true;
+          }
+        } catch (e) {
+          console.warn('Could not check settings for OpenRouter key:', e.message);
         }
       }
+
+      // Check whether user previously configured or dismissed the prompt in localStorage
+      const dismissed = localStorage.getItem('openrouter_key_prompt_dismissed') === 'true';
+      if (!hasKey && !dismissed) {
+        setShowKeyModal(true);
+      } else {
+        setShowKeyModal(false);
+      }
+    }
+
+    // Check active session
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      setSession(session);
+      await checkKeyAndSession(session);
       setLoading(false);
     });
 
     // Listen for auth events
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       setSession(session);
       if (event === 'SIGNED_OUT') {
         clearAllUserCache();
-      }
-      if (session?.provider_token) {
-        localStorage.setItem('provider_token', session.provider_token);
-      }
-      if (session) {
-        const hasKey = !!store.getOpenRouterKey();
-        const dismissed = sessionStorage.getItem('openrouter_key_prompt_dismissed') === 'true';
-        if (!hasKey && !dismissed) {
-          setShowKeyModal(true);
-        }
+        setShowKeyModal(false);
+      } else if (session) {
+        await checkKeyAndSession(session);
       }
       setLoading(false);
     });
