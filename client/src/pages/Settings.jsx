@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Palette, ChevronRight, Check, Moon, Sun, CheckCircle2, X, GitBranch, Lock, Mail, Send, Sparkles, KeyRound, Eye, EyeOff, ExternalLink, Bell, Calendar, CheckSquare, Clock, Sliders, Zap, Bot, Loader2 } from 'lucide-react';
+import { User, Palette, ChevronRight, Check, CheckCircle2, X, GitBranch, Lock, Mail, Send, Sparkles, KeyRound, Eye, EyeOff, ExternalLink, Bell, Calendar, CheckSquare, Clock, Zap, Bot, Loader2 } from 'lucide-react';
 import TopBar from '../components/TopBar';
 import { supabase } from '../supabase';
 import { store } from '../store';
@@ -20,10 +20,10 @@ const accentColors = [
 ];
 
 const sections = [
-  { id: 'profile', icon: User, label: 'Profile', color: 'var(--color-accent-cyan)' },
-  { id: 'appearance', icon: Palette, label: 'Appearance', color: 'var(--color-accent-purple)' },
-  { id: 'ai', icon: KeyRound, label: 'AI & OpenRouter Key', color: 'var(--color-accent-cyan)' },
-  { id: 'email', icon: Mail, label: 'Email Notifications', color: 'var(--color-accent-green)' },
+  { id: 'profile', icon: User, label: 'Profile', shortLabel: 'Profile', color: 'var(--color-accent-cyan)' },
+  { id: 'appearance', icon: Palette, label: 'Appearance', shortLabel: 'Appearance', color: 'var(--color-accent-purple)' },
+  { id: 'ai', icon: KeyRound, label: 'AI & OpenRouter Key', shortLabel: 'AI & Key', color: 'var(--color-accent-cyan)' },
+  { id: 'email', icon: Mail, label: 'Email Notifications', shortLabel: 'Email Alerts', color: 'var(--color-accent-green)' },
 ];
 
 function Toggle({ value, onChange, disabled }) {
@@ -94,8 +94,6 @@ export default function Settings() {
 
   // Appearance state
   const [selectedAccent, setSelectedAccent] = useState(() => (typeof document !== 'undefined' ? document.documentElement.style.getPropertyValue('--user-accent')?.trim() : '') || '#FFFFFF');
-  const [theme, setTheme] = useState(() => (typeof document !== 'undefined' ? document.documentElement.getAttribute('data-theme') : 'dark') || 'dark');
-  const [reduceMotion, setReduceMotion] = useState(false);
   const [fontSize, setFontSize] = useState('medium');
 
   // OpenRouter API Key state
@@ -188,7 +186,7 @@ export default function Settings() {
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [sendingChannel, setSendingChannel] = useState({});
 
-  const getRecipientEmail = () => (ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || '').trim();
+  const getRecipientEmail = () => (emailNotifs.targetEmail || ghProfile?.email || testEmailAddress || '').trim();
 
   const sendChannelTest = async (channelKey, handlerFn) => {
     setSendingChannel((p) => ({ ...p, [channelKey]: true }));
@@ -336,46 +334,49 @@ export default function Settings() {
     const res = settingsData.settings;
     if (res && res.user_id) {
       const finalAccent = res.accent || '#FFFFFF';
-      const finalTheme = res.theme || 'dark';
       const finalFontSize = res.font_size || 'medium';
-      const finalReduceMotion = res.reduce_motion === true;
 
       setSelectedAccent(finalAccent);
-      setTheme(finalTheme);
       setFontSize(finalFontSize);
-      setReduceMotion(finalReduceMotion);
 
-      applyThemeSettings({ theme: finalTheme, accent: finalAccent, fontSize: finalFontSize, reduceMotion: finalReduceMotion });
+      applyThemeSettings({ accent: finalAccent, fontSize: finalFontSize });
 
       if (res.email_notifications) {
-        setEmailNotifs(prev => ({ ...prev, ...res.email_notifications }));
+        setEmailNotifs(prev => ({
+          ...prev,
+          ...res.email_notifications,
+          targetEmail: res.email_notifications.targetEmail || prev.targetEmail || settingsData.profile?.email || ''
+        }));
         if (res.email_notifications.targetEmail) {
           setTestEmailAddress(res.email_notifications.targetEmail);
         }
+      } else if (settingsData.profile?.email) {
+        setEmailNotifs(prev => ({
+          ...prev,
+          targetEmail: prev.targetEmail || settingsData.profile.email
+        }));
       }
+    } else if (settingsData.profile?.email) {
+      setEmailNotifs(prev => ({
+        ...prev,
+        targetEmail: prev.targetEmail || settingsData.profile.email
+      }));
     }
   }, [settingsData]);
-
-  const handleThemeChange = (newTheme) => {
-    setTheme(newTheme);
-    applyThemeSettings({ theme: newTheme, accent: selectedAccent, fontSize, reduceMotion });
-    invalidateCache('settings', userId);
-    store.apiPost('/api/settings', { theme: newTheme, accent: selectedAccent, fontSize, reduceMotion }).catch(() => {});
-  };
 
   const handleAccentChange = (newAccent) => {
     setSelectedAccent(newAccent);
     window.dispatchEvent(new CustomEvent('devflow_theme_change', { detail: { accent: newAccent } }));
-    applyThemeSettings({ theme, accent: newAccent, fontSize, reduceMotion });
+    applyThemeSettings({ accent: newAccent, fontSize });
     invalidateCache('settings', userId);
-    store.apiPost('/api/settings', { theme, accent: newAccent, fontSize, reduceMotion }).catch(() => {});
+    store.apiPost('/api/settings', { theme: 'dark', accent: newAccent, fontSize, reduceMotion: false }).catch(() => {});
   };
 
   const handleFontSizeChange = (newSize) => {
     setFontSize(newSize);
-    applyThemeSettings({ theme, accent: selectedAccent, fontSize: newSize, reduceMotion });
+    applyThemeSettings({ accent: selectedAccent, fontSize: newSize });
     invalidateCache('settings', userId);
-    store.apiPost('/api/settings', { theme, accent: selectedAccent, fontSize: newSize, reduceMotion }).catch(() => {});
+    store.apiPost('/api/settings', { theme: 'dark', accent: selectedAccent, fontSize: newSize, reduceMotion: false }).catch(() => {});
   };
 
   const showToast = (msg, type = 'success') => {
@@ -397,14 +398,14 @@ export default function Settings() {
       }
       showToast('Email preferences saved!');
     } else if (activeSection === 'appearance') {
-      applyThemeSettings({ theme, accent: selectedAccent, fontSize, reduceMotion });
+      applyThemeSettings({ accent: selectedAccent, fontSize: fontSize });
       invalidateCache('settings', userId);
       try {
         await store.apiPost('/api/settings', {
-          theme,
+          theme: 'dark',
           accent: selectedAccent,
           fontSize: fontSize,
-          reduceMotion: reduceMotion
+          reduceMotion: false
         });
       } catch (e) {
         console.warn('Could not sync appearance settings to server:', e);
@@ -423,9 +424,9 @@ export default function Settings() {
       />
 
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
-        {/* Enhanced Left Nav Sidebar */}
+        {/* Enhanced Left Nav Sidebar on Desktop / Sleek Scrollable Tab Strip on Mobile */}
         <div
-          className="w-full md:w-64 flex-shrink-0 p-3 md:p-4 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto bg-[#050507]"
+          className="w-full md:w-64 flex-shrink-0 p-2 sm:p-3 md:p-4 flex md:flex-col gap-1.5 sm:gap-2 overflow-x-auto md:overflow-y-auto no-scrollbar bg-[#050507]"
           style={{ borderRight: '1px solid #27272B', borderBottom: '1px solid #27272B' }}
         >
           <div className="hidden md:block px-3 pt-1 pb-2">
@@ -441,7 +442,7 @@ export default function Settings() {
               <button
                 key={s.id}
                 onClick={() => setActiveSection(s.id)}
-                className={`w-full text-left flex items-center gap-3 px-3.5 py-3 rounded-xl text-sm font-semibold transition-all duration-200 group relative cursor-pointer ${
+                className={`flex-shrink-0 md:w-full text-left flex items-center gap-2 sm:gap-3 px-3 sm:px-3.5 py-2 sm:py-2.5 md:py-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 group relative cursor-pointer ${
                   active
                     ? 'text-white shadow-md'
                     : 'text-[#94a3b8] hover:text-white hover:bg-[#161619]'
@@ -458,21 +459,24 @@ export default function Settings() {
               >
                 {active && (
                   <div
-                    className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full"
+                    className="hidden md:block absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r-full"
                     style={{ background: s.color }}
                   />
                 )}
                 <div
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors flex-shrink-0 ${
+                  className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center transition-colors flex-shrink-0 ${
                     active ? 'bg-[#000000]/40' : 'bg-transparent group-hover:bg-white/5'
                   }`}
                   style={{ color: active ? s.color : '#94a3b8' }}
                 >
-                  <Icon size={16} />
+                  <Icon size={15} />
                 </div>
-                <span className="whitespace-nowrap overflow-hidden text-ellipsis">{s.label}</span>
+                <span className="whitespace-nowrap">
+                  <span className="md:hidden">{s.shortLabel}</span>
+                  <span className="hidden md:inline">{s.label}</span>
+                </span>
                 {active && (
-                  <ChevronRight size={14} className="ml-auto opacity-70 flex-shrink-0" style={{ color: s.color }} />
+                  <ChevronRight size={14} className="hidden md:block ml-auto opacity-70 flex-shrink-0" style={{ color: s.color }} />
                 )}
               </button>
             );
@@ -480,8 +484,8 @@ export default function Settings() {
         </div>
 
         {/* Main content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-          <div className="max-w-4xl w-full space-y-6">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 lg:p-8">
+          <div className="max-w-4xl w-full space-y-6 pb-12 sm:pb-6">
 
             {/* ── PROFILE — read-only from GitHub ── */}
             {activeSection === 'profile' && (
@@ -494,35 +498,35 @@ export default function Settings() {
                 </div>
 
                 <div
-                  className="card"
+                  className="card p-4 sm:p-6"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.15)' }}
                 >
                   <div className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, var(--color-cyan), transparent)' }} />
 
                   {/* Avatar + name banner */}
-                  <div className="flex items-center gap-4 mb-6">
+                  <div className="flex items-center gap-3.5 sm:gap-4 mb-5 sm:mb-6">
                     {ghProfile?.avatar ? (
                       <img
                         src={ghProfile.avatar}
                         alt={ghProfile.name}
-                        className="w-16 h-16 rounded-2xl object-cover flex-shrink-0"
+                        className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover flex-shrink-0"
                         style={{ border: '2px solid rgba(79,195,247,0.3)' }}
                       />
                     ) : (
                       <div
-                        className="w-16 h-16 rounded-2xl flex items-center justify-center text-xl font-bold flex-shrink-0"
+                        className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center text-xl font-bold flex-shrink-0"
                         style={{ background: 'linear-gradient(135deg, var(--color-cyan), #CE93D8)', color: '#0D0D0F' }}
                       >
                         {ghProfile?.name?.[0]?.toUpperCase() || ghProfile?.username?.[0]?.toUpperCase() || '?'}
                       </div>
                     )}
-                    <div>
-                      <p className="text-sm font-semibold text-white">{ghProfile?.name || '—'}</p>
-                      <p className="text-xs" style={{ color: '#64748b' }}>{ghProfile?.email || '—'}</p>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-white truncate">{ghProfile?.name || '—'}</p>
+                      <p className="text-xs truncate" style={{ color: '#64748b' }}>{ghProfile?.email || '—'}</p>
                       <div className="flex items-center gap-1.5 mt-1.5">
                         <GitBranch size={11} style={{ color: 'var(--color-cyan)' }} />
-                        <span className="text-[11px]" style={{ color: 'var(--color-cyan)' }}>
+                        <span className="text-[11px] truncate" style={{ color: 'var(--color-cyan)' }}>
                           github.com/{ghProfile?.username || '—'}
                         </span>
                       </div>
@@ -537,21 +541,21 @@ export default function Settings() {
                       { label: 'Email', value: ghProfile?.email },
                     ].map(({ label, value }) => (
                       <div key={label}
-                        className="flex items-start justify-between py-3 px-1"
+                        className="flex items-start justify-between py-3 px-1 gap-3"
                         style={{ borderBottom: '1px solid #1e1e22' }}
                       >
-                        <span className="text-xs font-medium" style={{ color: '#64748b', minWidth: 120 }}>{label}</span>
-                        <span className="text-xs text-right" style={{ color: value ? '#e2e8f0' : '#3f3f46' }}>
+                        <span className="text-xs font-medium min-w-[85px] sm:min-w-[120px] flex-shrink-0" style={{ color: '#64748b' }}>{label}</span>
+                        <span className="text-xs text-right truncate break-all sm:break-normal" style={{ color: value ? '#e2e8f0' : '#3f3f46' }}>
                           {value || 'Not provided'}
                         </span>
                       </div>
                     ))}
                   </div>
 
-                  <div className="mt-8 pt-6 border-t border-[#27272B] flex justify-end">
+                  <div className="mt-6 sm:mt-8 pt-5 sm:pt-6 border-t border-[#27272B] flex justify-end">
                     <button
                       onClick={() => supabase.auth.signOut()}
-                      className="btn-primary text-xs px-4 py-2"
+                      className="btn-primary text-xs px-4 py-2.5 w-full sm:w-auto"
                       style={{ background: 'var(--color-accent-pink)', color: '#0D0D0F' }}
                     >
                       Sign Out
@@ -581,12 +585,12 @@ export default function Settings() {
                     style={{ background: 'linear-gradient(90deg, transparent, #CE93D8, transparent)' }}
                   />
                   <h3 className="text-sm font-semibold text-white mb-4">Accent Color</h3>
-                  <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-4 flex-wrap">
                     {accentColors.map((c) => (
                       <button
                         key={c.value}
                         onClick={() => handleAccentChange(c.value)}
-                        className="relative w-9 h-9 rounded-full transition-all hover:scale-110"
+                        className="relative w-9 h-9 rounded-full transition-all hover:scale-110 cursor-pointer"
                         style={{
                           background: c.value,
                           boxShadow:
@@ -616,7 +620,7 @@ export default function Settings() {
                       <button
                         key={size}
                         onClick={() => handleFontSizeChange(size)}
-                        className="flex flex-col items-center gap-2 p-3 rounded-xl transition-all capitalize"
+                        className="flex flex-col items-center gap-2 p-3 rounded-xl transition-all capitalize cursor-pointer"
                         style={
                           fontSize === size
                             ? { background: 'rgba(79,195,247,0.08)', border: '1px solid rgba(79,195,247,0.3)', color: 'var(--color-cyan)' }
@@ -643,26 +647,26 @@ export default function Settings() {
                 </div>
 
                 <div
-                  className="card relative overflow-hidden p-6"
+                  className="card relative overflow-hidden p-4 sm:p-6"
                   style={{ boxShadow: '0 0 0 1px #27272B, inset 0 1px 0 0 rgba(79,195,247,0.2)' }}
                 >
                   <div
                     className="absolute top-0 left-0 right-0 h-px"
                     style={{ background: 'linear-gradient(90deg, transparent, #4FC3F7, transparent)' }}
                   />
-                  <div className="flex items-center justify-between mb-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 sm:mb-6">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 border border-[#4FC3F7]/30 text-[#4FC3F7]">
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#4FC3F7]/10 border border-[#4FC3F7]/30 text-[#4FC3F7] flex-shrink-0">
                         <KeyRound size={20} />
                       </div>
-                      <div>
-                        <h3 className="text-sm font-semibold text-white">OpenRouter API Key</h3>
-                        <p className="text-xs text-[#64748b]">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-white truncate">OpenRouter API Key</h3>
+                        <p className="text-xs text-[#64748b] truncate">
                           {openrouterKey ? 'API Key configured & ready for AI requests' : 'No key set — AI features will prompt for key'}
                         </p>
                       </div>
                     </div>
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${openrouterKey ? 'border-[#A5D6A7]/30 bg-[#A5D6A7]/10 text-[#A5D6A7]' : 'border-[#FFAB40]/30 bg-[#FFAB40]/10 text-[#FFAB40]'}`}>
+                    <span className={`self-start sm:self-auto px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border ${openrouterKey ? 'border-[#A5D6A7]/30 bg-[#A5D6A7]/10 text-[#A5D6A7]' : 'border-[#FFAB40]/30 bg-[#FFAB40]/10 text-[#FFAB40]'}`}>
                       {openrouterKey ? 'Active' : 'Missing'}
                     </span>
                   </div>
@@ -701,15 +705,15 @@ export default function Settings() {
                     </div>
                   </div>
 
-                  <div className="flex gap-3">
+                  <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
                     <button
                       onClick={handleSaveOpenrouterKey}
                       disabled={savingKey}
-                      className="btn-primary text-xs py-2 px-4 cursor-pointer"
+                      className="btn-primary text-xs py-2.5 px-4 cursor-pointer w-full sm:w-auto"
                       style={{ background: '#4FC3F7', color: '#000' }}
                     >
                       {savingKey ? (
-                        <span className="flex items-center gap-1.5">
+                        <span className="flex items-center justify-center gap-1.5">
                           <Loader2 size={13} className="animate-spin" />
                           Testing & Saving Key...
                         </span>
@@ -721,7 +725,7 @@ export default function Settings() {
                     {openrouterKey && (
                       <button
                         onClick={() => { setOpenrouterKey(''); store.setOpenRouterKey(''); setToast({ msg: 'API key cleared.', type: 'info' }); }}
-                        className="btn-secondary text-xs py-2 px-4 text-[#EF9A9A] border border-[#EF9A9A]/30 hover:bg-[#EF9A9A]/10 cursor-pointer"
+                        className="btn-secondary text-xs py-2.5 px-4 text-[#EF9A9A] border border-[#EF9A9A]/30 hover:bg-[#EF9A9A]/10 cursor-pointer w-full sm:w-auto"
                       >
                         Clear Key
                       </button>
@@ -751,26 +755,26 @@ export default function Settings() {
 
                 {/* Notification Controls Center */}
                 <div
-                  className="card relative overflow-hidden p-6 md:p-7 space-y-6"
+                  className="card relative overflow-hidden p-4 sm:p-6 md:p-7 space-y-5 sm:space-y-6"
                   style={{ boxShadow: '0 0 0 1px #27272B' }}
                 >
                   {/* Master Switch */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#27272B]">
-                    <div className="flex items-center gap-4">
-                      <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm flex-shrink-0">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 sm:pb-6 border-b border-[#27272B]">
+                    <div className="flex items-center gap-3.5 sm:gap-4">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm flex-shrink-0">
                         <Bell size={20} />
                       </div>
-                      <div className="space-y-0.5">
-                        <h3 className="text-base font-bold text-white tracking-tight">Master Email Notifications Switch</h3>
+                      <div className="space-y-0.5 min-w-0">
+                        <h3 className="text-sm sm:text-base font-bold text-white tracking-tight">Master Email Notifications Switch</h3>
                         <p className="text-xs text-[#cbd5e1] leading-relaxed font-normal">Global control to pause or enable all email dispatches across channels</p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3 self-end sm:self-auto">
+                    <div className="flex items-center justify-between sm:justify-start gap-3 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={handleSendTestEmail}
                         disabled={sendingTestEmail}
-                        className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-1.5 font-semibold transition-all cursor-pointer"
+                        className="btn-secondary text-xs py-2 px-3.5 flex-1 sm:flex-none flex items-center justify-center gap-1.5 font-semibold transition-all cursor-pointer"
                         style={{
                           background: 'rgba(79,195,247,0.12)',
                           color: '#4FC3F7',
@@ -920,55 +924,85 @@ export default function Settings() {
                 </div>
 
                 {/* Category-Specific Reminder Frequency & Timing Controls */}
-                <div className="card p-6 md:p-7 space-y-6" style={{ boxShadow: '0 0 0 1px #27272B' }}>
-                  <div className="flex items-center gap-4">
+                <div className="card p-4 sm:p-6 md:p-7 space-y-5 sm:space-y-6" style={{ boxShadow: '0 0 0 1px #27272B' }}>
+                  <div className="flex items-center gap-3.5 sm:gap-4">
                     <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-[#4FC3F7]/10 text-[#4FC3F7] border border-[#4FC3F7]/25 shadow-sm flex-shrink-0">
                       <Clock size={20} />
                     </div>
-                    <div className="space-y-0.5">
-                      <h3 className="text-base font-bold text-white tracking-tight">Reminder Controls & Category Schedules</h3>
+                    <div className="space-y-0.5 min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white tracking-tight">Reminder Controls & Category Schedules</h3>
                       <p className="text-xs text-[#cbd5e1] leading-relaxed">Configure specific reminder timing and frequency (1, 2, or 3 times a day or lead days)</p>
                     </div>
                   </div>
 
-                  <div className="space-y-6 pt-1">
-                    {/* GitHub Connected Notification Email Display */}
-                    <div className="p-4 rounded-2xl bg-[#000000] border border-[#27272B] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#161619] border border-[#27272B] text-white flex-shrink-0">
-                          <Mail size={18} className="text-[#4FC3F7]" />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-bold text-[#94a3b8] uppercase tracking-wider">Connected GitHub Email</span>
-                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30">
-                              <CheckCircle2 size={10} /> Synced from GitHub
-                            </span>
+                  <div className="space-y-5 sm:space-y-6 pt-1">
+                    {/* Notification Destination Email Input & Verification */}
+                    <div className="p-4 sm:p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#161619] border border-[#27272B] text-[#4FC3F7] flex-shrink-0">
+                            <Mail size={18} />
                           </div>
-                          <p className="text-sm font-semibold text-white truncate font-mono">
-                            {ghProfile?.email || emailNotifs.targetEmail || testEmailAddress || 'No email connected'}
-                          </p>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-bold text-white tracking-tight">Notification Destination Email</span>
+                              {ghProfile?.email && (emailNotifs.targetEmail === ghProfile.email || !emailNotifs.targetEmail) ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#A5D6A7]/15 text-[#A5D6A7] border border-[#A5D6A7]/30">
+                                  <CheckCircle2 size={10} /> Synced from GitHub
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-[#4FC3F7]/15 text-[#4FC3F7] border border-[#4FC3F7]/30">
+                                  Custom Delivery Address
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-[#cbd5e1] leading-relaxed">
+                              Transaction emails, reminders, and alerts will be delivered to this inbox
+                            </p>
+                          </div>
                         </div>
+
+                        {ghProfile?.email && emailNotifs.targetEmail && emailNotifs.targetEmail !== ghProfile.email && (
+                          <button
+                            type="button"
+                            onClick={() => updateEmailNotifs('targetEmail', ghProfile.email)}
+                            className="text-xs text-[#4FC3F7] hover:underline self-start sm:self-auto font-medium cursor-pointer"
+                          >
+                            Reset to GitHub Email ({ghProfile.email})
+                          </button>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleSendTestEmail}
-                        disabled={sendingTestEmail}
-                        className="btn-primary text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md"
-                        style={{
-                          background: 'linear-gradient(135deg, #4FC3F7 0%, #0288D1 100%)',
-                          color: '#000000',
-                          boxShadow: '0 0 16px rgba(79,195,247,0.35)'
-                        }}
-                      >
-                        {sendingTestEmail ? <Loader2 size={14} className="animate-spin" /> : <Send size={13} />}
-                        <span>{sendingTestEmail ? 'Sending Test...' : 'Send Verification Email'}</span>
-                      </button>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        <div className="relative flex-1 w-full">
+                          <input
+                            type="email"
+                            value={emailNotifs.targetEmail !== undefined ? emailNotifs.targetEmail : (ghProfile?.email || '')}
+                            onChange={(e) => updateEmailNotifs('targetEmail', e.target.value)}
+                            placeholder={ghProfile?.email || 'developer@example.com'}
+                            className="input w-full font-mono text-xs py-2.5 px-3.5 bg-[#161619] text-white rounded-xl border border-[#27272B] focus:border-[#4FC3F7]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSendTestEmail}
+                          disabled={sendingTestEmail}
+                          className="btn-primary w-full sm:w-auto text-xs py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 font-semibold whitespace-nowrap cursor-pointer transition-all shadow-md flex-shrink-0"
+                          style={{
+                            background: 'linear-gradient(135deg, #4FC3F7 0%, #0288D1 100%)',
+                            color: '#000000',
+                            boxShadow: '0 0 16px rgba(79,195,247,0.35)'
+                          }}
+                        >
+                          {sendingTestEmail ? <Loader2 size={14} className="animate-spin" /> : <Send size={13} />}
+                          <span>{sendingTestEmail ? 'Sending Test...' : 'Send Verification Email'}</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Habit Tracker Reminders Frequency */}
-                      <div className="p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
+                      <div className="p-4 sm:p-5 rounded-2xl bg-[#000000] border border-[#27272B] space-y-3">
                         <label className="text-sm font-bold text-white flex items-center gap-2 tracking-tight">
                           <Zap size={16} className="text-[#A5D6A7]" />
                           Habit Tracker Reminders

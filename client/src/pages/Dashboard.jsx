@@ -253,8 +253,8 @@ function CommitHeatmap({ grid }) {
       </div>
 
       {/* Main 52-Week Heatmap Container */}
-      <div className="overflow-x-auto pb-1 custom-scrollbar">
-        <div style={{ minWidth: gridWidth + 36 }}>
+      <div className="overflow-x-auto overflow-y-hidden py-2 custom-scrollbar">
+        <div style={{ minWidth: gridWidth + 36 }} className="py-1">
           {/* Month labels row */}
           <div style={{ display: 'flex', marginLeft: 28, marginBottom: 6, position: 'relative', height: 14 }}>
             {monthLabels.map(({ wi, label }) => (
@@ -276,7 +276,7 @@ function CommitHeatmap({ grid }) {
           </div>
 
           {/* Grid with day-of-week labels */}
-          <div className="flex items-start">
+          <div className="flex items-start py-0.5">
             {/* Day-of-week labels: Mon, Wed, Fri */}
             <div className="flex flex-col pr-2" style={{ gap: GAP }}>
               {DAY_LABELS.map((label, i) => (
@@ -313,13 +313,16 @@ function CommitHeatmap({ grid }) {
                           height: CELL,
                           borderRadius: 2,
                           ...style,
-                          transition: 'transform 0.12s ease, filter 0.12s ease',
+                          transition: 'transform 0.12s ease, filter 0.12s ease, outline 0.12s ease',
                           cursor: isEmpty ? 'default' : 'pointer',
+                          transformOrigin: 'center center',
                         }}
                         onMouseEnter={(e) => {
                           if (!isEmpty) {
-                            e.currentTarget.style.transform = 'scale(1.35)';
+                            e.currentTarget.style.transform = 'scale(1.18)';
+                            e.currentTarget.style.filter = 'brightness(1.3)';
                             e.currentTarget.style.zIndex = '10';
+                            e.currentTarget.style.outline = '1px solid rgba(255,255,255,0.45)';
                             const rect = e.currentTarget.getBoundingClientRect();
                             setHoveredCell({
                               date: day.date,
@@ -331,7 +334,9 @@ function CommitHeatmap({ grid }) {
                         }}
                         onMouseLeave={(e) => {
                           e.currentTarget.style.transform = 'scale(1)';
+                          e.currentTarget.style.filter = 'none';
                           e.currentTarget.style.zIndex = '1';
+                          e.currentTarget.style.outline = 'none';
                           setHoveredCell(null);
                         }}
                       />

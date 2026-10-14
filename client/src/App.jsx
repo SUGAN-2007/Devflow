@@ -23,15 +23,12 @@ const Calendar = lazy(() => import('./pages/Calendar'));
 const AISummary = lazy(() => import('./pages/AISummary'));
 const Settings = lazy(() => import('./pages/Settings'));
 
-export function applyThemeSettings({ theme, accent, fontSize, reduceMotion }) {
+export function applyThemeSettings({ accent, fontSize }) {
   const root = document.documentElement;
 
-  // 1. Theme
-  if (theme === 'light') {
-    root.classList.add('light-theme');
-  } else {
-    root.classList.remove('light-theme');
-  }
+  // Always dark theme
+  root.classList.remove('light-theme');
+  root.setAttribute('data-theme', 'dark');
 
   // 2. Accent
   if (accent) {
@@ -120,12 +117,7 @@ export function applyThemeSettings({ theme, accent, fontSize, reduceMotion }) {
     root.style.setProperty('--font-size-base', '14px');
   }
 
-  // 4. Reduce Motion
-  if (reduceMotion) {
-    root.classList.add('reduce-motion');
-  } else {
-    root.classList.remove('reduce-motion');
-  }
+  root.classList.remove('reduce-motion');
 }
 
 function RequireAuth() {

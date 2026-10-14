@@ -139,6 +139,10 @@ export async function syncCommits(userId, commits, repoName, customApiKey = null
     try {
       await upsertEmbedding(userId, chunkCommit(commit, repoName), customApiKey);
     } catch (err) {
+      if (err.message && err.message.includes('OPENROUTER_API_KEY is not set')) {
+        console.log('[RAG] Commit embedding skipped: OpenRouter API key not configured for user.');
+        break;
+      }
       // Log per-commit failures but continue the batch
       console.warn(`[RAG] Failed to embed commit ${commit.sha?.substring(0, 7)}:`, err.message);
     }

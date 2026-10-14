@@ -332,3 +332,12 @@ body {
 i, em {
   font-style: italic !important;
 }
+
+/* Hide scrollbars while allowing touch/mouse scrolling */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
