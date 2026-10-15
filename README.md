@@ -194,7 +194,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   priority TEXT DEFAULT 'medium',
   col_id TEXT DEFAULT 'todo',
   tags TEXT[] DEFAULT '{}',
-  assignee TEXT DEFAULT 'JD',
+  assignee TEXT,
   due_date DATE,
   created_at TIMESTAMPTZ DEFAULT now()
 );

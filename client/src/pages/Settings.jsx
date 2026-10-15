@@ -979,7 +979,7 @@ export default function Settings() {
                             type="email"
                             value={emailNotifs.targetEmail !== undefined ? emailNotifs.targetEmail : (ghProfile?.email || '')}
                             onChange={(e) => updateEmailNotifs('targetEmail', e.target.value)}
-                            placeholder={ghProfile?.email || 'developer@example.com'}
+                            placeholder={ghProfile?.email || 'Enter notification email'}
                             className="input w-full font-mono text-xs py-2.5 px-3.5 bg-[#161619] text-white rounded-xl border border-[#27272B] focus:border-[#4FC3F7]"
                           />
                         </div>

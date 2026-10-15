@@ -8,6 +8,8 @@ import OpenRouterKeyModal from '../components/OpenRouterKeyModal';
 import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
 import { useAccent } from '../hooks/useAccent';
+import { useCurrentUser } from '../hooks/useCurrentUser';
+import { getDisplayName } from '../utils/userInitials';
 import SyncIndicator from '../components/SyncIndicator';
 
 function TrendIcon({ trend }) {
@@ -219,6 +221,7 @@ function sanitizeSummary(raw) {
 
 export default function AISummary() {
   const userId = useUserId();
+  const currentUser = useCurrentUser();
   const cacheKey = getCacheKey(userId, 'ai_report_daily');
 
   const [generating, setGenerating] = useState(false);
@@ -363,12 +366,14 @@ export default function AISummary() {
         currentGrid = heatmapRes.data?.grid || currentGrid;
       }
 
+      const targetUsername = getDisplayName(currentDb?.profile, currentUser);
+
       const res = await store.apiPost('/api/ai/report/generate', {
         type: 'daily',
         activity: currentDb?.activity || [],
         stats: currentDb?.stats || {},
         heatmapGrid: currentGrid || [],
-        username: currentDb?.profile?.name || 'Developer',
+        username: targetUsername,
         commitsToday,
         tasksDoneToday,
         habitsDoneToday
@@ -378,7 +383,7 @@ export default function AISummary() {
           activity: currentDb?.activity || [],
           stats: currentDb?.stats || {},
           heatmapGrid: currentGrid || [],
-          username: currentDb?.profile?.name || 'Developer',
+          username: targetUsername,
           commitsToday,
           tasksDoneToday,
           habitsDoneToday

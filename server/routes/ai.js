@@ -41,6 +41,20 @@ function handleAiError(res, err, logPrefix = 'AI error:') {
   return res.status(500).json({ error: err.message });
 }
 
+function getAiUserInitials(user) {
+  if (!user) return 'ME';
+  const name = user.user_metadata?.full_name || user.user_metadata?.name;
+  if (name) {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
+  }
+  const username = user.user_metadata?.preferred_username || user.user_metadata?.user_name;
+  if (username) return username.slice(0, 2).toUpperCase();
+  if (user.email) return user.email.slice(0, 2).toUpperCase();
+  return 'ME';
+}
+
 function safeParseJson(outputText) {
   let clean = (outputText || '').trim();
   if (clean.includes('```')) {
@@ -154,13 +168,19 @@ async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, use
  */
 router.post('/summary', authMiddleware, async (req, res) => {
   try {
-    const { activity = [], stats = {}, heatmapGrid = [], username = 'Developer' } = req.body;
+    const { activity = [], stats = {}, heatmapGrid = [] } = req.body;
+    const resolvedUsername =
+      (req.body.username && req.body.username !== 'Developer')
+        ? req.body.username
+        : req.user?.user_metadata?.full_name ||
+          req.user?.user_metadata?.preferred_username ||
+          (req.user?.email ? req.user.email.split('@')[0] : 'Developer');
 
     // Build a concise context string from the data without timestamps
     const recentActivity = activity.slice(0, 8).map((a) => `- ${a.text} ${a.repo}`).join('\n') || 'No recent activity.';
 
     const context = `
-Developer: ${username}
+Developer: ${resolvedUsername}
 Commits Analyzed: ${stats.commitsToday || 0}
 Open PRs: ${stats.openPRs || 0}
 Total Repositories: ${stats.totalRepos || 0}
@@ -408,6 +428,7 @@ Write the full updated markdown content of the note here. You must capture the m
  */
 router.post('/generate-events', authMiddleware, async (req, res) => {
   const { prompt, currentDate = new Date().toISOString().split('T')[0] } = req.body;
+  const userAssignee = getAiUserInitials(req.user);
   if (!prompt || typeof prompt !== 'string') {
     return res.status(400).json({ error: 'Valid prompt string is required' });
   }
@@ -482,7 +503,7 @@ CRITICAL: Do NOT include introductory text, explanations, or code blocks. Plain 
             priority: parts[2] || 'medium',
             tags: parts[3] ? parts[3].split(',').map(t => t.trim()).filter(Boolean) : [],
             colId: 'todo',
-            assignee: 'JD'
+            assignee: userAssignee
           });
         }
       }
@@ -522,7 +543,7 @@ CRITICAL: Do NOT include introductory text, explanations, or code blocks. Plain 
           priority: 'medium',
           tags: ['ai-scheduled'],
           colId: 'todo',
-          assignee: 'JD'
+          assignee: userAssignee
         });
       } else {
         events.push({
@@ -617,8 +638,13 @@ router.post('/report/generate', authMiddleware, async (req, res) => {
     commitsToday,
     tasksDoneToday,
     habitsDoneToday,
-    username = 'Developer'
   } = req.body;
+  const resolvedUsername =
+    (req.body.username && req.body.username !== 'Developer')
+      ? req.body.username
+      : req.user?.user_metadata?.full_name ||
+        req.user?.user_metadata?.preferred_username ||
+        (req.user?.email ? req.user.email.split('@')[0] : 'Developer');
   const userId = req.user.id;
   const today = new Date().toISOString().split('T')[0];
 
@@ -653,7 +679,7 @@ router.post('/report/generate', authMiddleware, async (req, res) => {
     const recentActivity = (activity || []).slice(0, 5).map(a => `- ${a.text || ''} (${a.repo || ''})`).filter(Boolean).join('\n');
 
     const prompt = type === 'daily'
-      ? `GitLytics AI: Write a concise, motivating daily developer productivity summary for ${username}.
+      ? `GitLytics AI: Write a concise, motivating daily developer productivity summary for ${resolvedUsername}.
 Metrics today:
 - Commits pushed today: ${actualCommitsToday}
 - Tasks completed today: ${actualTasksDone} (Pending backlog: ${actualTasksPending})
@@ -667,7 +693,7 @@ CRITICAL RULES:
 1. Do NOT use section headers, bullet points, or labels (DO NOT write 'Productivity:', DO NOT write 'Habits:', DO NOT write 'Recommendation:'). Write only smooth, cohesive sentences.
 2. Strictly reflect the exact numbers: Commits: ${actualCommitsToday}, Tasks Done: ${actualTasksDone}, Habits: ${actualHabitsDone}. Never hallucinate higher or lower numbers.
 3. Respond ONLY with the final summary message for the developer. Do NOT include any analysis notes, thinking steps, drafts, template brackets, word counts, or preamble. Start directly with the text. Keep under 120 words total.`
-      : `GitLytics AI: Write a weekly developer productivity summary for ${username}.
+      : `GitLytics AI: Write a weekly developer productivity summary for ${resolvedUsername}.
 Metrics: Commits today: ${actualCommitsToday}, Tasks done today: ${actualTasksDone}, Pending tasks: ${actualTasksPending}, Habits logged: ${actualHabitsDone}.
 Write 3-4 natural sentences evaluating weekly code delivery, routine consistency, and top engineering priorities.
 Do NOT use bullet points, labels, or section headers. Plain cohesive text only under 150 words.`;

@@ -6,6 +6,20 @@ import { syncTask } from '../services/ragIngestionService.js';
 
 const router = express.Router();
 
+function getDefaultAssignee(user) {
+  if (!user) return 'ME';
+  const name = user.user_metadata?.full_name || user.user_metadata?.name;
+  if (name) {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return name.slice(0, 2).toUpperCase();
+  }
+  const username = user.user_metadata?.preferred_username || user.user_metadata?.user_name;
+  if (username) return username.slice(0, 2).toUpperCase();
+  if (user.email) return user.email.slice(0, 2).toUpperCase();
+  return 'ME';
+}
+
 // Get all tasks for user
 router.get('/', authMiddleware, async (req, res) => {
   try {
@@ -15,13 +29,14 @@ router.get('/', authMiddleware, async (req, res) => {
       .eq('user_id', req.user.id);
       
     if (error) throw error;
+    const defaultAssignee = getDefaultAssignee(req.user);
     const formatted = (data || []).map((t) => ({
       id: t.id,
       title: t.title,
       priority: t.priority,
       colId: t.col_id || t.colId || 'todo',
       tags: t.tags || [],
-      assignee: t.assignee || 'JD',
+      assignee: t.assignee || defaultAssignee,
       due_date: t.due_date,
       createdAt: t.created_at || t.createdAt || new Date().toISOString(),
     }));
@@ -32,9 +47,9 @@ router.get('/', authMiddleware, async (req, res) => {
   }
 });
 
-// Create task
 router.post('/', authMiddleware, async (req, res) => {
-  const { id, title, priority, colId, col_id, tags = [], assignee = 'JD', due_date } = req.body;
+  const defaultAssignee = getDefaultAssignee(req.user);
+  const { id, title, priority, colId, col_id, tags = [], assignee = defaultAssignee, due_date } = req.body;
   const finalColId = colId || col_id || 'todo';
   try {
     const { data, error } = await supabase
@@ -80,7 +95,7 @@ router.post('/', authMiddleware, async (req, res) => {
       priority: data.priority,
       colId: data.col_id || 'todo',
       tags: data.tags || [],
-      assignee: data.assignee || 'JD',
+      assignee: data.assignee || defaultAssignee,
       due_date: data.due_date,
       createdAt: data.created_at || new Date().toISOString(),
     });
@@ -131,9 +146,9 @@ router.delete('/:id', authMiddleware, async (req, res) => {
   }
 });
 
-// Bulk sync tasks
 router.post('/sync', authMiddleware, async (req, res) => {
   const { tasks = [] } = req.body;
+  const defaultAssignee = getDefaultAssignee(req.user);
   try {
     if (tasks.length > 0) {
       const rows = tasks.map(t => ({
@@ -143,7 +158,7 @@ router.post('/sync', authMiddleware, async (req, res) => {
         priority: t.priority,
         col_id: t.colId || 'todo',
         tags: t.tags || [],
-        assignee: t.assignee || 'JD',
+        assignee: t.assignee || defaultAssignee,
         due_date: t.due_date || null
       }));
 

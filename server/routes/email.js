@@ -16,10 +16,10 @@ router.post('/send-test', async (req, res) => {
   if (!recipientEmail) {
     return res.status(400).json({ success: false, error: 'recipientEmail is required' });
   }
-  try {
+    const toName = req.body.toName || req.body.name || (recipientEmail.split('@')[0]) || 'Developer';
     const result = await sendEmail({
       to: recipientEmail,
-      toName: 'Developer',
+      toName,
       subject: 'GitLytics - Brevo Email Connection Verification',
       htmlContent: `
         <div style="font-family: -apple-system, sans-serif; max-width: 500px; margin: 0 auto; background: #0d0d0f; color: #e2e8f0; border-radius: 14px; padding: 24px; border: 1px solid #27272b;">
@@ -57,12 +57,14 @@ router.post('/send-dummy-calendar', async (req, res) => {
   if (!recipientEmail) {
     return res.status(400).json({ success: false, error: 'recipientEmail is required' });
   }
+  const now = new Date();
+  const nextHour = new Date(now.getTime() + 60 * 60 * 1000);
   const dummyEvent = {
-    title: 'Sprint Planning & Architecture Sync',
-    event_date: '2026-08-27',
-    start_time: '10:00 AM',
-    end_time: '11:30 AM',
-    description: 'Review Q3 roadmap, assign backend tasks, and align on API schema updates.'
+    title: req.body.title || 'Sprint Planning & Architecture Sync',
+    event_date: req.body.event_date || now.toISOString().split('T')[0],
+    start_time: req.body.start_time || now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    end_time: req.body.end_time || nextHour.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    description: req.body.description || 'Review Q3 roadmap, assign backend tasks, and align on API schema updates.'
   };
 
   const shortLabel = leadTimeShort !== 'disabled' ? `${leadTimeShort.replace('_', ' ')} before` : 'short-term disabled';
@@ -88,11 +90,12 @@ router.post('/send-dummy-task', async (req, res) => {
   if (!recipientEmail) {
     return res.status(400).json({ success: false, error: 'recipientEmail is required' });
   }
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   const dummyTask = {
-    title: 'Deploy Brevo Email Notification Microservice',
-    due_date: '2026-08-28',
-    priority: 'high',
-    tags: ['backend', 'email', 'production']
+    title: req.body.title || 'Deploy Brevo Email Notification Microservice',
+    due_date: req.body.due_date || tomorrow,
+    priority: req.body.priority || 'high',
+    tags: req.body.tags || ['backend', 'email', 'production']
   };
 
   try {
@@ -148,7 +151,8 @@ router.post('/send-habit-reminder', async (req, res) => {
 
 // POST /api/email/send-github-report - Send GitHub activity report
 router.post('/send-github-report', async (req, res) => {
-  const { username = 'Developer', profile = {}, repos = [], commits = [], summary = '', recipientEmail } = req.body;
+  const { profile = {}, repos = [], commits = [], summary = '', recipientEmail } = req.body;
+  const username = req.body.username || profile?.name || profile?.login || (recipientEmail ? recipientEmail.split('@')[0] : 'Developer');
   if (!recipientEmail) {
     return res.status(400).json({ success: false, error: 'recipientEmail is required' });
   }

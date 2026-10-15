@@ -91,8 +91,9 @@ export default function GitHubAnalytics() {
         return;
       }
 
+      const usernameCandidate = profile?.name || profile?.username || userRes?.data?.user?.user_metadata?.full_name || userRes?.data?.user?.user_metadata?.preferred_username || (targetEmail ? targetEmail.split('@')[0] : 'Developer');
       const res = await axios.post(`${API_BASE_URL}/api/email/send-github-report`, {
-        username: profile?.username || 'Developer',
+        username: usernameCandidate,
         profile,
         repos,
         commits,

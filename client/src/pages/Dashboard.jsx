@@ -7,6 +7,8 @@ import TopBar from '../components/TopBar';
 import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
 import { useAccent } from '../hooks/useAccent';
+import { useCurrentUser } from '../hooks/useCurrentUser';
+import { getGreeting, getDisplayName, getCurrentUserInitials } from '../utils/userInitials';
 import SyncIndicator from '../components/SyncIndicator';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
@@ -407,6 +409,7 @@ function Toast({ message, onClose }) {
 // ---------- Dashboard ----------
 export default function Dashboard() {
   const userId = useUserId();
+  const currentUser = useCurrentUser();
   const cacheKey = getCacheKey(userId, 'dashboard');
 
   const DEFAULT_HABITS = [
@@ -553,6 +556,9 @@ export default function Dashboard() {
     }
   };
 
+  const displayName = getDisplayName(dbData?.profile, currentUser);
+  const userInitials = getCurrentUserInitials(dbData?.profile, currentUser, 'ME');
+
   const addQuickTask = () => {
     if (!newTaskLabel.trim()) return;
     const newTask = {
@@ -560,7 +566,7 @@ export default function Dashboard() {
       title: newTaskLabel.trim(),
       priority: 'medium',
       tags: [],
-      assignee: 'JD',
+      assignee: userInitials,
       colId: newTaskColId || 'todo',
       createdAt: new Date().toISOString()
     };
@@ -618,7 +624,7 @@ export default function Dashboard() {
       <SyncIndicator updating={updating} syncError={syncError} />
       <TopBar
         title="Dashboard"
-        subtitle={`Good morning, ${dbData?.profile?.name || 'Developer'} — here's your overview`}
+        subtitle={`${getGreeting()}, ${displayName} — here's your overview`}
         actions={
           <>
             <button className="btn-primary flex items-center gap-2" onClick={() => refresh()}>

@@ -3,6 +3,8 @@ import { Plus, GripVertical, X, Check, Sparkles, RefreshCw, Trash2, Mic, Pause, 
 import TopBar from '../components/TopBar';
 import { store } from '../store';
 import { useSWR, useUserId, getCacheKey, invalidateCache } from '../hooks/useSWR';
+import { useCurrentUser } from '../hooks/useCurrentUser';
+import { getAvatarColor, getCurrentUserInitials } from '../utils/userInitials';
 import SyncIndicator from '../components/SyncIndicator';
 
 const priorityConfig = {
@@ -17,7 +19,6 @@ const tagColors = {
   perf: 'var(--color-accent-orange)', bug: 'var(--color-accent-pink)',
 };
 
-const avatarMap = { JD: 'var(--color-accent-cyan)', MC: 'var(--color-accent-purple)', AL: 'var(--color-accent-green)' };
 
 const DEFAULT_COLUMNS = [
   { id: 'todo', label: 'To Do', color: '#94a3b8', tasks: [] },
@@ -78,7 +79,7 @@ function buildDateGroups(columns) {
   return Object.values(groups);
 }
 
-function TaskCard({ task, fromCol, columns, onMove, onDelete, onDragStart, onDragEnd, isDragging }) {
+function TaskCard({ task, fromCol, columns, onMove, onDelete, onDragStart, onDragEnd, isDragging, defaultAssignee = 'ME' }) {
   const [showOptionsModal, setShowOptionsModal] = useState(false);
   const p = priorityConfig[task.priority] || priorityConfig.medium;
   const isDone = fromCol === 'done' || task.colId === 'done';
@@ -131,8 +132,8 @@ function TaskCard({ task, fromCol, columns, onMove, onDelete, onDragStart, onDra
             {p.label}
           </span>
           <div className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-black"
-            style={{ background: avatarMap[task.assignee] || 'var(--color-accent-purple)' }}>
-            {task.assignee || 'JD'}
+            style={{ background: getAvatarColor(task.assignee || defaultAssignee) }}>
+            {task.assignee || defaultAssignee}
           </div>
         </div>
 
@@ -182,7 +183,7 @@ function TaskCard({ task, fromCol, columns, onMove, onDelete, onDragStart, onDra
   );
 }
 
-function AddTaskForm({ colId, onAdd, onCancel }) {
+function AddTaskForm({ colId, onAdd, onCancel, defaultAssignee = 'ME' }) {
   const [title, setTitle] = useState('');
   const [priority, setPriority] = useState('medium');
   const [submitting, setSubmitting] = useState(false);
@@ -192,7 +193,7 @@ function AddTaskForm({ colId, onAdd, onCancel }) {
     if (!title.trim() || submitting) return;
     setSubmitting(true);
     const taskId = `t${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    onAdd(colId, { id: taskId, title: title.trim(), priority, tags: [], assignee: 'JD', createdAt: new Date().toISOString() });
+    onAdd(colId, { id: taskId, title: title.trim(), priority, tags: [], assignee: defaultAssignee, createdAt: new Date().toISOString() });
     setTitle('');
   };
 
@@ -293,8 +294,12 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
       </div>
     </div>
   );
-}export default function Tasks() {
+}
+
+export default function Tasks() {
   const userId = useUserId();
+  const currentUser = useCurrentUser();
+  const defaultInitials = getCurrentUserInitials(null, currentUser, 'ME');
   const cacheKey = getCacheKey(userId, 'tasks');
 
   const fetchTasksList = useCallback(async () => {
@@ -479,7 +484,7 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
       title: newTask.title.trim(),
       priority: newTask.priority,
       tags: [],
-      assignee: 'JD',
+      assignee: defaultInitials,
       colId: newTask.colId || 'todo',
       createdAt: new Date().toISOString()
     };
@@ -513,7 +518,7 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
             title: task.title || 'AI Task',
             priority: task.priority || 'medium',  // AI suggested priority (user can override)
             tags: [],
-            assignee: 'JD',
+            assignee: defaultInitials,
             colId: col,
             createdAt: now,
           });
@@ -821,6 +826,7 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
                         columns={columns}
                         onMove={moveTask}
                         onDelete={deleteTask}
+                        defaultAssignee={defaultInitials}
                         isDragging={draggingTaskId === task.id}
                         onDragStart={(tId, fCol) => {
                           setDraggingTaskId(tId);
@@ -834,7 +840,7 @@ function AIPriorityModal({ tasks, columns, onConfirm, onCancel }) {
                       />
                     ))}
                     {addingTo === col.id
-                      ? <AddTaskForm colId={col.id} onAdd={addTask} onCancel={() => setAddingTo(null)} />
+                      ? <AddTaskForm colId={col.id} onAdd={addTask} onCancel={() => setAddingTo(null)} defaultAssignee={defaultInitials} />
                       : (
                         <button onClick={() => setAddingTo(col.id)}
                           className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs transition-all cursor-pointer"
