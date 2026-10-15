@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { GitCommit, Star, AlertCircle, Clock, Sparkles, CheckCircle2, Circle, Plus, X, RefreshCw, ExternalLink, TrendingUp, Flame, Zap, BarChart2 } from 'lucide-react';
+import { GitCommit, Star, AlertCircle, Clock, Sparkles, CheckCircle2, Circle, Plus, X, RefreshCw, ExternalLink, Flame, Zap, BarChart2 } from 'lucide-react';
 import axios from 'axios';
 import { supabase } from '../supabase';
 import { store } from '../store';
@@ -25,7 +25,6 @@ function CommitHeatmap({ grid }) {
   const CELL = 10;   // px per cell
   const GAP  = 3;    // px gap
   const [hoveredCell, setHoveredCell] = useState(null);
-  const [hoveredBar, setHoveredBar] = useState(null);
 
   // Read active appearance accent from reactive hook
   const { solidAccent: accent } = useAccent();
@@ -212,7 +211,6 @@ function CommitHeatmap({ grid }) {
   };
 
   const gridWidth = weeks.length * (CELL + GAP);
-  const maxWeeklySum = Math.max(...stats.weeklyTrend.map((w) => w.sum), 1);
 
   return (
     <div className="relative select-none space-y-4">
@@ -371,59 +369,6 @@ function CommitHeatmap({ grid }) {
         </div>
       </div>
 
-      {/* Integrated Weekly Velocity Breakdown Bar Chart */}
-      <div className="pt-3 border-t border-white/[0.04]">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-white flex items-center gap-1.5">
-            <TrendingUp size={13} style={{ color: accent }} /> Weekly Commit Velocity
-          </span>
-          <span className="text-[10px] text-[#64748b]">Past 12 Weeks</span>
-        </div>
-
-        <div className="p-3 rounded-xl bg-white/[0.02] border border-[#27272B]">
-          <div className="h-14 flex items-end justify-between gap-2 px-1 pt-1">
-            {stats.weeklyTrend.map((w, idx) => {
-              const pct = Math.max(Math.round((w.sum / maxWeeklySum) * 100), 8);
-              const isHovered = hoveredBar?.idx === idx;
-              return (
-                <div
-                  key={idx}
-                  className="flex-1 flex flex-col items-center h-full justify-end group cursor-pointer relative"
-                  onMouseEnter={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setHoveredBar({
-                      idx,
-                      label: w.label,
-                      sum: w.sum,
-                      x: rect.left + rect.width / 2,
-                      y: rect.top - 6,
-                    });
-                  }}
-                  onMouseLeave={() => setHoveredBar(null)}
-                >
-                  <div
-                    className="w-full rounded-t-[3px] transition-all duration-200"
-                    style={{
-                      height: `${pct}%`,
-                      background: isHovered
-                        ? accent
-                        : `color-mix(in srgb, ${accent} ${w.sum > 0 ? '55%' : '18%'}, #161619)`,
-                      border: isHovered ? `1px solid ${accent}` : '1px solid rgba(255,255,255,0.06)',
-                      boxShadow: isHovered ? `0 0 10px color-mix(in srgb, ${accent} 50%, transparent)` : 'none',
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex justify-between items-center mt-2 px-1 text-[9px] text-[#64748b] font-medium">
-            <span>{stats.weeklyTrend[0]?.label || ''}</span>
-            <span>{stats.weeklyTrend[Math.floor(stats.weeklyTrend.length / 2)]?.label || ''}</span>
-            <span>{stats.weeklyTrend[stats.weeklyTrend.length - 1]?.label || ''}</span>
-          </div>
-        </div>
-      </div>
-
       {/* Floating Hover Tooltip for Heatmap */}
       {hoveredCell && (
         <div
@@ -441,26 +386,6 @@ function CommitHeatmap({ grid }) {
             {hoveredCell.count === 0 ? 'No' : hoveredCell.count} {hoveredCell.count === 1 ? 'contribution' : 'contributions'}
           </span>
           <span className="text-[#94a3b8] ml-1.5">on {formatDate(hoveredCell.date)}</span>
-        </div>
-      )}
-
-      {/* Floating Hover Tooltip for Weekly Velocity Bar */}
-      {hoveredBar && (
-        <div
-          className="fixed z-50 pointer-events-none px-2.5 py-1.5 rounded-md text-xs font-medium text-white shadow-xl -translate-x-1/2 -translate-y-full"
-          style={{
-            left: hoveredBar.x,
-            top: hoveredBar.y,
-            background: '#161619',
-            border: '1px solid #27272B',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span className="font-semibold" style={{ color: accent }}>
-            {hoveredBar.sum} {hoveredBar.sum === 1 ? 'commit' : 'commits'}
-          </span>
-          <span className="text-[#94a3b8] ml-1.5">week of {hoveredBar.label}</span>
         </div>
       )}
     </div>
