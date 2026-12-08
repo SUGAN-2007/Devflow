@@ -1,18 +1,9 @@
 import axios from 'axios';
 import { supabase } from '../supabase';
-import { store } from '../store';
+import { store, resolveUrl } from '../store';
 
-// Determine base URL: Dev defaults to Express (:5000), Prod defaults to Supabase Edge Function
-const getBaseURL = () => {
-  if (import.meta.env.VITE_API_BASE_URL) {
-    return import.meta.env.VITE_API_BASE_URL;
-  }
-  if (import.meta.env.DEV) {
-    return 'http://localhost:5000';
-  }
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  return supabaseUrl ? `${supabaseUrl}/functions/v1/api` : 'http://localhost:5000';
-};
+// Use the shared URL resolver (no trailing /api)
+const getBaseURL = () => resolveUrl('/').replace(/\/+$/, '');
 
 export const api = axios.create({
   baseURL: getBaseURL(),

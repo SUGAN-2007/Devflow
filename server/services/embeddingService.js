@@ -6,6 +6,7 @@ import { supabase } from '../supabase.js';
 
 const OPENROUTER_EMBEDDINGS_URL = 'https://openrouter.ai/api/v1/embeddings';
 const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || 'BAAI/bge-large-en-v1.5';
+const PRIMARY_CLIENT_ORIGIN = process.env.CLIENT_ORIGIN?.split(',').map(o => o.trim()).filter(Boolean)[0] || 'http://localhost:5173';
 
 /**
  * Generate a 1536-dim embedding vector for a single text string.
@@ -56,7 +57,7 @@ export async function generateEmbedding(text, customApiKey = null, userId = null
     headers: {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
-      'HTTP-Referer': process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+      'HTTP-Referer': PRIMARY_CLIENT_ORIGIN,
       'X-Title': 'GitLytics RAG',
     },
     body: JSON.stringify({

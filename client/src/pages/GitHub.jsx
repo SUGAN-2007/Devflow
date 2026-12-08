@@ -2,9 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { GitBranch, GitCommit, Star, ExternalLink, RefreshCw, GitFork, User, FolderGit2, ShieldCheck, Mail, CheckCircle2 } from 'lucide-react';
 import axios from 'axios';
 import TopBar from '../components/TopBar';
-import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
-import { store } from '../store';
+import { store, resolveUrl } from '../store';
 import { supabase } from '../supabase';
 import SyncIndicator from '../components/SyncIndicator';
 import LoadingSkeleton from '../components/LoadingSkeleton';
@@ -25,10 +24,10 @@ export default function GitHubAnalytics() {
     if (!token) throw new Error('GitHub provider token is missing');
 
     const [profileRes, reposRes] = await Promise.all([
-      axios.get(`${API_BASE_URL}/api/github/profile`, {
+      axios.get(resolveUrl('/api/github/profile'), {
         headers: { 'x-provider-token': token }
       }),
-      axios.get(`${API_BASE_URL}/api/github/repos`, {
+      axios.get(resolveUrl('/api/github/repos'), {
         headers: { 'x-provider-token': token }
       })
     ]);
@@ -60,7 +59,7 @@ export default function GitHubAnalytics() {
       if (!selectedRepo || !providerToken) return;
       try {
         setCommitsLoading(true);
-        const res = await axios.get(`${API_BASE_URL}/api/github/commits?repo=${selectedRepo.full_name}`, {
+        const res = await axios.get(resolveUrl(`/api/github/commits?repo=${selectedRepo.full_name}`), {
           headers: { 'x-provider-token': providerToken }
         });
         setCommits(res.data);
@@ -92,14 +91,15 @@ export default function GitHubAnalytics() {
       }
 
       const usernameCandidate = profile?.name || profile?.username || userRes?.data?.user?.user_metadata?.full_name || userRes?.data?.user?.user_metadata?.preferred_username || (targetEmail ? targetEmail.split('@')[0] : 'Developer');
-      const res = await axios.post(`${API_BASE_URL}/api/email/send-github-report`, {
+      const headers = await store.getHeaders();
+      const res = await axios.post(resolveUrl('/api/email/send-github-report'), {
         username: usernameCandidate,
         profile,
         repos,
         commits,
         summary: summaryText,
         recipientEmail: targetEmail
-      });
+      }, { headers });
       if (res.data?.success) {
         setEmailToast(`GitHub activity report sent to ${targetEmail}!`);
         setTimeout(() => setEmailToast(null), 4000);

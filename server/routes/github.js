@@ -96,13 +96,14 @@ router.get('/repos', async (req, res) => {
 // 3. Get commit history for a specific repository
 router.get('/commits', async (req, res) => {
   const token = req.providerToken;
+  const userId = req.user?.id || 'anon';
   const repoFullName = req.query.repo; // e.g. "owner/repo"
 
-  if (!repoFullName) {
-    return res.status(400).json({ error: 'Query parameter "repo" is required.' });
+  if (!repoFullName || typeof repoFullName !== 'string' || !/^[\w.-]+\/[\w.-]+$/.test(repoFullName)) {
+    return res.status(400).json({ error: 'Query parameter "repo" must be a valid owner/repo.' });
   }
 
-  const cacheKey = `github_commits_${repoFullName}`;
+  const cacheKey = `github_commits_${userId}_${repoFullName}`;
   const cached = getCache(cacheKey);
   if (cached) return res.json(cached);
 

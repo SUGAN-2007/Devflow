@@ -3,9 +3,8 @@ import { Sparkles, TrendingUp, TrendingDown, Minus, Zap, Target, Clock, RefreshC
 import TopBar from '../components/TopBar';
 import axios from 'axios';
 import { supabase } from '../supabase';
-import { store } from '../store';
+import { store, resolveUrl } from '../store';
 import OpenRouterKeyModal from '../components/OpenRouterKeyModal';
-import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
 import { useAccent } from '../hooks/useAccent';
 import { useCurrentUser } from '../hooks/useCurrentUser';
@@ -59,7 +58,9 @@ function parseAiReport(rawText) {
     const category = match[1].trim();
     let content = match[2].trim();
     content = content.replace(/[-*•]\s*$/, '').trim();
-    items.push({ category, content });
+    if (content && !/^\.{2,}$/.test(content)) {
+      items.push({ category, content });
+    }
   }
 
   // If no structured **Category:** found, check for bullet points
@@ -194,29 +195,33 @@ function ReportContentRenderer({ text }) {
   );
 }
 
+const CLIENT_REASONING_LEAK_RE = /\b(?:we need|need count words|let's draft|let's count|must adhere|rule says|count:\s*sentence|total maybe|use exact bold labels|ensure no title|format strictly|the instruction says)\b/i;
+
 function sanitizeSummary(raw) {
   if (!raw || typeof raw !== 'string') return '';
   let clean = raw.trim();
   clean = clean.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   clean = clean.replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '').trim();
+  clean = clean.replace(/<(?:think|reasoning)>[\s\S]*$/gi, '').trim();
   if (clean.startsWith('```')) clean = clean.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/i, '').trim();
+  clean = clean.replace(/(?:\n\s*|\s+)(?:word count check|word count:|sentence \d+:|need under \d+|count:\s*sentence|let's count|total maybe|use exact bold labels|ensure no title)[\s\S]*$/i, '').trim();
 
-  // If starts with reasoning dump like "We need to output..."
-  const heyMatch = clean.match(/(?:(?:Potential (?:output|answer):|Here is (?:the insight|your summary):?)\s*)?["']?(Hey [A-Za-z0-9_ -]+,[\s\S]+?)(?:["']\s*(?:\.|$)|(?:\n\n|\n[A-Z]|$))/i);
-  if (heyMatch && heyMatch[1]) {
-    clean = heyMatch[1].trim();
-  } else if (/^we need to output/i.test(clean) || /^(thinking|thought):/i.test(clean) || /the instruction says/i.test(clean)) {
-    const quotedStrings = [...clean.matchAll(/"([^"]{30,})"/g)];
-    if (quotedStrings.length > 0) {
-      clean = quotedStrings[quotedStrings.length - 1][1].trim();
+  if (/^(?:let me|i need|we need|to write|first,|thinking:|thought:|okay,|looking at|based on|the user|format:|format strictly|draft:|plan:|let's draft|let's analyze|must adhere|rule says|need count)/i.test(clean) || CLIENT_REASONING_LEAK_RE.test(clean)) {
+    const heyMatch = clean.match(/(?:(?:Potential (?:output|answer):|Here is (?:the insight|your summary):?)\s*)?["']?(Hey [A-Za-z0-9_ -]+,[\s\S]+?)(?:["']\s*(?:\.|$)|(?:\n\n|\n[A-Z]|$))/i);
+    if (heyMatch && heyMatch[1] && !CLIENT_REASONING_LEAK_RE.test(heyMatch[1])) {
+      clean = heyMatch[1].trim();
     } else {
       const paragraphs = clean.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
-      if (paragraphs.length > 1) {
-        clean = paragraphs[paragraphs.length - 1];
-      }
+      const filtered = paragraphs.filter(p => !/^(?:let me|i need|we need|to write|first,|thinking:|thought:|okay,|looking at|based on|the user|format:|format strictly|plan:|draft:|word count|good\.|need )/i.test(p) && !CLIENT_REASONING_LEAK_RE.test(p));
+      clean = filtered.length > 0 ? filtered.join('\n\n').trim() : '';
     }
   }
-  return clean.replace(/^["']+|["']+$/g, '').trim();
+  clean = clean.replace(/\[(?:1\s*inspiring sentence|inspiring sentence|feedback on|0 of \d+|1-2 high-impact|specific feedback)[\s\S]*?\]/gi, '').trim();
+  clean = clean.replace(/^["']+|["']+$/g, '').trim();
+  if (!clean || CLIENT_REASONING_LEAK_RE.test(clean)) {
+    return 'AI report formatting reset—click Regenerate to refresh today’s summary.';
+  }
+  return clean;
 }
 
 export default function AISummary() {
@@ -241,10 +246,10 @@ export default function AISummary() {
     setTokenMissing(!token);
 
     const [statsRes, heatmapRes, tasksData, habitsData, reportRes, settingsRes] = await Promise.all([
-      token ? axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+      token ? axios.get(resolveUrl('/api/github/dashboard'), {
         headers: { 'x-provider-token': token }
       }).catch(() => ({ data: {} })) : Promise.resolve({ data: {} }),
-      token ? axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+      token ? axios.get(resolveUrl('/api/github/heatmap'), {
         headers: { 'x-provider-token': token }
       }).catch(() => ({ data: { grid: [] } })) : Promise.resolve({ data: { grid: [] } }),
       store.apiGet('/api/tasks', () => store.getTasks()).catch(() => store.getTasks()),
@@ -354,10 +359,10 @@ export default function AISummary() {
       if (token) {
         // Fetch fresh GitHub live data & heatmap
         const [statsRes, heatmapRes] = await Promise.all([
-          axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+          axios.get(resolveUrl('/api/github/dashboard'), {
             headers: { 'x-provider-token': token }
           }).catch(() => ({ data: dbData || {} })),
-          axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+          axios.get(resolveUrl('/api/github/heatmap'), {
             headers: { 'x-provider-token': token }
           }).catch(() => ({ data: { grid: heatmapGrid } }))
         ]);

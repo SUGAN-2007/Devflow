@@ -37,8 +37,8 @@ server/.env
 server/.env.*
 !server/.env.example
 
-# Supabase Local & Functions
-supabase/
+# Supabase Local Temp
+supabase/.temp/
 .supabase/
 
 # IDE & OS Files

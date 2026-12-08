@@ -2,9 +2,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { GitCommit, Star, AlertCircle, Clock, Sparkles, CheckCircle2, Circle, Plus, X, RefreshCw, ExternalLink, Flame, Zap, BarChart2 } from 'lucide-react';
 import axios from 'axios';
 import { supabase } from '../supabase';
-import { store } from '../store';
+import { store, resolveUrl } from '../store';
 import TopBar from '../components/TopBar';
-import { API_BASE_URL } from '../config';
 import { useSWR, useUserId, getCacheKey } from '../hooks/useSWR';
 import { useAccent } from '../hooks/useAccent';
 import { useCurrentUser } from '../hooks/useCurrentUser';
@@ -445,10 +444,10 @@ export default function Dashboard() {
     setTokenMissing(false);
 
     const [statsRes, heatmapRes, tasksData, habitsData, settingsData, reportRes] = await Promise.all([
-      axios.get(`${API_BASE_URL}/api/github/dashboard`, {
+      axios.get(resolveUrl('/api/github/dashboard'), {
         headers: { 'x-provider-token': token }
       }),
-      axios.get(`${API_BASE_URL}/api/github/heatmap`, {
+      axios.get(resolveUrl('/api/github/heatmap'), {
         headers: { 'x-provider-token': token }
       }).catch(() => ({ data: { grid: [] } })),
       store.apiGet('/api/tasks', () => store.getTasks()).catch(() => []),

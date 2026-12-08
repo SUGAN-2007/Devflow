@@ -8,8 +8,7 @@ import AuthCallback from './pages/AuthCallback';
 import OpenRouterKeyModal from './components/OpenRouterKeyModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import { Sparkles } from 'lucide-react';
-import { store } from './store';
-import { API_BASE_URL } from './config';
+import { store, resolveUrl } from './store';
 import { clearAllUserCache } from './hooks/useSWR';
 
 import LoadingSkeleton from './components/LoadingSkeleton';
@@ -137,7 +136,7 @@ function RequireAuth() {
       // If key is not in localStorage or memory, query DB settings by user session
       if (!hasKey) {
         try {
-          const res = await axios.get(`${API_BASE_URL}/api/settings`, {
+          const res = await axios.get(resolveUrl('/api/settings'), {
             headers: { 'Authorization': `Bearer ${activeSession.access_token}` }
           });
           if (res.data?.openrouter_api_key) {
@@ -216,7 +215,7 @@ export default function App() {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (session) {
         try {
-          const res = await axios.get(`${API_BASE_URL}/api/settings`, {
+          const res = await axios.get(resolveUrl('/api/settings'), {
             headers: { 'Authorization': `Bearer ${session.access_token}` }
           });
           if (res.data && res.data.user_id) {

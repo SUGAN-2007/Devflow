@@ -3,9 +3,10 @@ import { supabase } from '../supabase.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
 import { retrieveContext, formatContextForPrompt } from '../services/ragRetrievalService.js';
 const router = express.Router();
+const DEBUG = process.env.DEBUG === 'true';
 
-const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const PRIMARY_CLIENT_ORIGIN = process.env.CLIENT_ORIGIN?.split(',').map(o => o.trim()).filter(Boolean)[0] || 'http://localhost:5173';
 
 // Auto model — automatically selects optimal available model on OpenRouter
 const MODEL = 'openrouter/auto';
@@ -38,7 +39,7 @@ function handleAiError(res, err, logPrefix = 'AI error:') {
   if (err.code === 'OPENROUTER_KEY_REQUIRED' || err.message.includes('OPENROUTER_KEY_REQUIRED') || err.message.includes('OpenRouter API key is required')) {
     return res.status(400).json({ error: 'OPENROUTER_KEY_REQUIRED', message: err.message });
   }
-  return res.status(500).json({ error: err.message });
+  return res.status(500).json({ error: 'Internal server error' });
 }
 
 function getAiUserInitials(user) {
@@ -68,13 +69,16 @@ function safeParseJson(outputText) {
   return JSON.parse(clean);
 }
 
+const REASONING_LEAK_RE = /\b(?:we need|need count words|let's draft|let's count|must adhere|rule says|count:\s*sentence|total maybe|use exact bold labels|ensure no title|format strictly|the instruction says)\b/i;
+
 function cleanAiResponse(rawContent) {
   if (!rawContent || typeof rawContent !== 'string') return '';
   let clean = rawContent.trim();
 
-  // 1. Strip <think>...</think> or <reasoning>...</reasoning> blocks
+  // 1. Strip closed and unclosed <think> / <reasoning> blocks
   clean = clean.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   clean = clean.replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '').trim();
+  clean = clean.replace(/<(?:think|reasoning)>[\s\S]*$/gi, '').trim();
 
   // 2. Strip markdown code fence wrappers
   if (clean.startsWith('```')) {
@@ -86,35 +90,57 @@ function cleanAiResponse(rawContent) {
     return '';
   }
 
-  // 3. Strip meta-thought / self-reflection preambles if present
-  // e.g. "Let me analyze...", "Thinking:", "To write a...", "I will write...", "Looking at...", "Okay, I...", "Draft:"
-  if (/^(?:let me analyze|i need to|to write|first,|thinking:|okay,|looking at|based on the instructions|the user wants|format:|draft:|plan:|let's analyze)/i.test(clean)) {
-    // If there is an explicit Draft: "..." or Draft:\n... extract it
-    const draftMatch = clean.match(/(?:Draft|Final (?:response|output|summary)|Here is (?:the|your) (?:summary|report):?):\s*["']?([\s\S]+?)(?:["']\s*$|$)/i);
-    if (draftMatch && draftMatch[1]) {
+  // 3. Strip trailing word-count / self-review commentary
+  clean = clean.replace(/(?:\n\s*|\s+)(?:word count check|word count:|sentence \d+:|need under \d+|count:\s*sentence|let's count|total maybe|use exact bold labels|ensure no title)[\s\S]*$/i, '').trim();
+
+  // 4. Strip meta-thought / self-reflection preambles if present
+  if (/^(?:let me|i need|we need|to write|first,|thinking:|thought:|okay,|looking at|based on|the user|format:|format strictly|draft:|plan:|let's draft|let's analyze|must adhere|rule says|need count)/i.test(clean) || REASONING_LEAK_RE.test(clean)) {
+    const draftMatch = clean.match(/(?:Draft|Final (?:response|output|summary)|Here is (?:the|your) (?:summary|report):?):?\s*(?:~?\d+\s*words\.?)?\s*["']?([\s\S]+?)(?:["']\s*$|$)/i);
+    if (draftMatch && draftMatch[1] && !REASONING_LEAK_RE.test(draftMatch[1])) {
       clean = draftMatch[1].trim();
     } else {
       const paragraphs = clean.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
-      const filtered = paragraphs.filter(p => !/^(?:let me|i need|to write|first,|thinking:|okay,|looking at|based on|the user|format:|plan:|draft:|word count)/i.test(p));
-      if (filtered.length > 0) {
-        clean = filtered.join('\n\n').trim();
-      }
+      const filtered = paragraphs.filter(p => !/^(?:let me|i need|we need|to write|first,|thinking:|thought:|okay,|looking at|based on|the user|format:|format strictly|plan:|draft:|word count|good\.|need )/i.test(p) && !REASONING_LEAK_RE.test(p));
+      clean = filtered.length > 0 ? filtered.join('\n\n').trim() : '';
     }
   }
 
-  // 4. Strip trailing word count checks or meta commentary
-  clean = clean.replace(/(?:\n\s*|\s+)(?:word count check|word count:|sentence \d+:|word count check:.*)[\s\S]*$/i, '').trim();
+  // 5. Strip prompt placeholder bracket artifacts like [feedback on...] or [Inspiring sentence]
+  clean = clean.replace(/\[(?:1\s*inspiring sentence|inspiring sentence|feedback on|0 of \d+|1-2 high-impact|specific feedback)[\s\S]*?\]/gi, '').trim();
 
-  // 5. Strip prompt placeholder bracket artifacts like [feedback on...] or [1-2 high-impact...]
-  clean = clean.replace(/\[(?:feedback on|0 of \d+|1-2 high-impact|inspiring sentence)[\s\S]*?\]/gi, '').trim();
-
-  // 6. Remove any residual 'Productivity:', 'Habits:', 'Recommendation:' labels to keep text smooth
-  clean = clean.replace(/[-*•]?\s*\*\*(?:Productivity|Habits|Recommendation|Recommendations|Velocity):\*\*\s*/gi, '').trim();
-
-  // 7. Strip outer quotes if any
+  // 6. Strip outer quotes if any
   clean = clean.replace(/^["']+|["']+$/g, '').trim();
 
+  // Final safety gate: never return uncleaned reasoning leaks
+  if (!clean || REASONING_LEAK_RE.test(clean)) {
+    return '';
+  }
+
   return clean;
+}
+
+function buildFallbackReport(type, { commitsToday, tasksDone, tasksPending, habitsDone, totalHabits }) {
+  if (type === 'weekly') {
+    return [
+      `- **Velocity:** ${commitsToday} commit(s) pushed today with ${tasksDone} task(s) completed and ${tasksPending} pending in the backlog.`,
+      `- **Habits:** ${habitsDone} of ${totalHabits} routine(s) logged today—consistency in daily check-ins compounds weekly output.`,
+      `- **Top Achievement:** Maintained active project tracking across commits, tasks, and routines.`,
+      `- **Next Week Focus:** Prioritize closing high-impact backlog items and keeping commit cadence steady.`,
+    ].join('\n');
+  }
+  const lead = commitsToday > 0 || tasksDone > 0
+    ? `Solid engineering momentum with ${commitsToday} commit(s) pushed and ${tasksDone} task(s) completed.`
+    : `Clean checkpoint today—pick one focused task or commit to build momentum.`;
+  const prod = tasksDone > 0
+    ? `${commitsToday} commit(s) and ${tasksDone} completed task(s) recorded today with ${tasksPending} remaining in your backlog.`
+    : `${commitsToday} commit(s) and 0 completed tasks today (${tasksPending} pending). Pick one small, shippable item from your backlog next.`;
+  const habits = totalHabits > 0
+    ? `${habitsDone} of ${totalHabits} active routine(s) logged today.`
+    : `No active routines configured yet—add a lightweight daily habit to track consistency.`;
+  const rec = tasksPending > 0
+    ? `Scope down the top pending task into a 20-minute deliverable and push an incremental commit.`
+    : `Define one scoped engineering task in your board and ship a focused commit next session.`;
+  return `${lead}\n- **Productivity:** ${prod}\n- **Habits:** ${habits}\n- **Recommendation:** ${rec}`;
 }
 
 async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, userApiKey = null) {
@@ -130,7 +156,7 @@ async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, use
     headers: {
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
-      'HTTP-Referer': process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+      'HTTP-Referer': PRIMARY_CLIENT_ORIGIN,
       'X-Title': 'GitLytics Dashboard',
     },
     body: JSON.stringify({
@@ -138,6 +164,7 @@ async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, use
       messages,
       max_tokens: maxTokens,
       temperature,
+      reasoning: { exclude: true },
     }),
   });
 
@@ -147,11 +174,9 @@ async function callOpenRouter(messages, maxTokens = 1000, temperature = 0.1, use
   }
 
   const data = await res.json();
-  let content = data.choices?.[0]?.message?.content?.trim() || '';
-
-  // If content is empty, check reasoning field as fallback
-  if (!content && data.choices?.[0]?.message?.reasoning) {
-    content = data.choices[0].message.reasoning.trim();
+  const content = data.choices?.[0]?.message?.content?.trim() || '';
+  if (!content) {
+    return '';
   }
 
   return cleanAiResponse(content);
@@ -563,7 +588,7 @@ CRITICAL: Do NOT include introductory text, explanations, or code blocks. Plain 
 });
 
 // POST /api/ai/verify-key - Test OpenRouter API Key connection
-router.post('/verify-key', async (req, res) => {
+router.post('/verify-key', authMiddleware, async (req, res) => {
   const { apiKey } = req.body;
   const keyToTest = apiKey?.trim() || req.headers['x-openrouter-key']?.trim();
 
@@ -576,7 +601,7 @@ router.post('/verify-key', async (req, res) => {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${keyToTest}`,
-        'HTTP-Referer': process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+        'HTTP-Referer': PRIMARY_CLIENT_ORIGIN,
         'X-Title': 'GitLytics Dashboard'
       }
     });
@@ -624,7 +649,8 @@ router.get('/report', authMiddleware, async (req, res) => {
 
     res.json({ report: data || null });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('Error fetching saved report:', err.message);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -679,33 +705,44 @@ router.post('/report/generate', authMiddleware, async (req, res) => {
     const recentActivity = (activity || []).slice(0, 5).map(a => `- ${a.text || ''} (${a.repo || ''})`).filter(Boolean).join('\n');
 
     const prompt = type === 'daily'
-      ? `GitLytics AI: Write a concise, motivating daily developer productivity summary for ${resolvedUsername}.
+      ? `GitLytics AI: Write a concise, motivating daily developer productivity report for ${resolvedUsername}.
 Metrics today:
 - Commits pushed today: ${actualCommitsToday}
 - Tasks completed today: ${actualTasksDone} (Pending backlog: ${actualTasksPending})
 - Habits logged today: ${actualHabitsDone} (Total routines: ${totalHabitsCount})
 ${recentActivity ? `Recent activity:\n${recentActivity}` : ''}
 
-Instructions:
-Write 2-3 concise, cohesive sentences summarizing today's development momentum, code commits, and actionable priorities for the next coding session.
+Output ONLY the final report using this exact structure (no preamble, no analysis, no word counts, no quotes):
+One short inspiring sentence summarizing today's momentum based on ${actualCommitsToday} commit(s) pushed and ${actualTasksDone} task(s) done.
+- **Productivity:** Specific feedback analyzing the ${actualCommitsToday} commit(s) pushed and ${actualTasksDone} task(s) done (${actualTasksPending} pending).
+- **Habits:** Feedback on ${actualHabitsDone} habits logged today out of ${totalHabitsCount} active routines.
+- **Recommendation:** 1-2 high-impact technical recommendations for the next session.
 
-CRITICAL RULES:
-1. Do NOT use section headers, bullet points, or labels (DO NOT write 'Productivity:', DO NOT write 'Habits:', DO NOT write 'Recommendation:'). Write only smooth, cohesive sentences.
-2. Strictly reflect the exact numbers: Commits: ${actualCommitsToday}, Tasks Done: ${actualTasksDone}, Habits: ${actualHabitsDone}. Never hallucinate higher or lower numbers.
-3. Respond ONLY with the final summary message for the developer. Do NOT include any analysis notes, thinking steps, drafts, template brackets, word counts, or preamble. Start directly with the text. Keep under 120 words total.`
+Strictly adhere to the exact metric numbers. Keep under 130 words.`
       : `GitLytics AI: Write a weekly developer productivity summary for ${resolvedUsername}.
 Metrics: Commits today: ${actualCommitsToday}, Tasks done today: ${actualTasksDone}, Pending tasks: ${actualTasksPending}, Habits logged: ${actualHabitsDone}.
-Write 3-4 natural sentences evaluating weekly code delivery, routine consistency, and top engineering priorities.
-Do NOT use bullet points, labels, or section headers. Plain cohesive text only under 150 words.`;
+Output ONLY the final report (no preamble, no analysis, under 180 words):
+- **Velocity:** Code delivery & commit pace analysis based on ${actualCommitsToday} commits.
+- **Habits:** Consistency and routine execution based on ${actualHabitsDone} habits.
+- **Top Achievement:** Key milestone or technical win.
+- **Next Week Focus:** Strategic engineering priorities.`;
 
     const apiKey = await getApiKeyForUser(req);
-    const content = await callOpenRouter([
+    const aiContent = await callOpenRouter([
       {
         role: 'system',
-        content: 'You are GitLytics AI, an encouraging and insightful developer productivity assistant. You write concise, high-impact summaries directly to the developer without headers, bullet lists, or meta-thinking.'
+        content: 'You are GitLytics AI, an encouraging developer productivity assistant. Output only the requested final report with zero reasoning, preamble, or word count commentary.'
       },
       { role: 'user', content: prompt }
-    ], 500, 0.2, apiKey);
+    ], 1200, 0.2, apiKey);
+
+    const finalContent = aiContent || buildFallbackReport(type, {
+      commitsToday: actualCommitsToday,
+      tasksDone: actualTasksDone,
+      tasksPending: actualTasksPending,
+      habitsDone: actualHabitsDone,
+      totalHabits: totalHabitsCount,
+    });
 
     const { data: saved, error: saveErr } = await supabase
       .from('ai_reports')
@@ -713,7 +750,7 @@ Do NOT use bullet points, labels, or section headers. Plain cohesive text only u
         user_id: userId,
         type,
         report_date: today,
-        content: content || 'Report unavailable.',
+        content: finalContent,
         metadata: {
           commits_today: actualCommitsToday,
           tasks_done: actualTasksDone,
@@ -727,7 +764,7 @@ Do NOT use bullet points, labels, or section headers. Plain cohesive text only u
 
     if (saveErr) {
       console.error('Save report error:', saveErr.message);
-      return res.status(500).json({ error: 'Failed to save report: ' + saveErr.message });
+      return res.status(500).json({ error: 'Failed to save report' });
     }
 
     res.json({ report: saved });

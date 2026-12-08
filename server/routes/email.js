@@ -9,6 +9,7 @@ import {
 import { authMiddleware } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
+router.use(authMiddleware);
 
 // POST /api/email/send-test - Send test connection email
 router.post('/send-test', async (req, res) => {
@@ -16,6 +17,7 @@ router.post('/send-test', async (req, res) => {
   if (!recipientEmail) {
     return res.status(400).json({ success: false, error: 'recipientEmail is required' });
   }
+  try {
     const toName = req.body.toName || req.body.name || (recipientEmail.split('@')[0]) || 'Developer';
     const result = await sendEmail({
       to: recipientEmail,

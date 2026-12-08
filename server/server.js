@@ -6,27 +6,36 @@ import helmet from 'helmet';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+app.set('trust proxy', 1);
 
 // HTTP security headers
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' },
 }));
 
-// CORS configuration — defaults cover all common Vite/React dev server ports & Vercel
+// CORS configuration — strict in production, permissive for local dev/Vercel
+const isProduction = process.env.NODE_ENV === 'production';
 const allowedOrigins = process.env.CLIENT_ORIGIN
-  ? process.env.CLIENT_ORIGIN.split(',').map(o => o.trim())
-  : [
+  ? process.env.CLIENT_ORIGIN.split(',').map(o => o.trim()).filter(Boolean)
+  : (isProduction ? [] : [
     'http://localhost:3000',
     'http://localhost:3010',
     'http://localhost:4173',
     'http://localhost:5173',
     'http://localhost:8080',
-  ];
+  ]);
 
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (like mobile apps, curl, server-to-server)
     if (!origin) return callback(null, true);
+
+    if (isProduction) {
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    }
 
     if (
       allowedOrigins.includes('*') ||
@@ -43,30 +52,36 @@ app.use(cors({
 
 app.use(express.json({ limit: '1mb' }));
 
-// In-memory rate limiting middleware for AI endpoints
-const rateLimitMap = new Map();
-const aiRateLimiter = (req, res, next) => {
-  const ip = req.ip || req.headers['x-forwarded-for'] || 'anonymous';
-  const now = Date.now();
-  const windowMs = 60 * 1000; // 1 minute window
-  const maxRequests = 20; // max 20 requests per minute
+// In-memory rate limiting middleware factory
+function createRateLimiter(maxRequests, windowMs = 60 * 1000) {
+  const store = new Map();
+  return (req, res, next) => {
+    const ip = req.ip || req.headers['x-forwarded-for'] || 'anonymous';
+    const now = Date.now();
 
-  const record = rateLimitMap.get(ip) || { count: 0, resetTime: now + windowMs };
-  if (now > record.resetTime) {
-    record.count = 1;
-    record.resetTime = now + windowMs;
-  } else {
-    record.count += 1;
-  }
+    const record = store.get(ip);
+    if (!record || now > record.resetTime) {
+      store.set(ip, { count: 1, resetTime: now + windowMs });
+    } else {
+      record.count += 1;
+    }
 
-  rateLimitMap.set(ip, record);
+    if (store.size > 1000) {
+      for (const [key, entry] of store.entries()) {
+        if (now > entry.resetTime) store.delete(key);
+      }
+    }
 
-  if (record.count > maxRequests) {
-    return res.status(429).json({ error: 'Too many requests. Please try again later.' });
-  }
+    if (store.get(ip).count > maxRequests) {
+      return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    }
 
-  next();
-};
+    next();
+  };
+}
+
+const aiRateLimiter = createRateLimiter(20, 60 * 1000);
+const strictRateLimiter = createRateLimiter(5, 60 * 1000);
 
 import authRoutes from './routes/auth.js';
 import githubRoutes from './routes/github.js';
@@ -85,10 +100,11 @@ app.use('/api/github', requireToken, githubRoutes);
 app.use('/api/notes', notesRoutes);
 app.use('/api/tasks', tasksRoutes);
 app.use('/api/habits', habitsRoutes);
+app.use('/api/ai/verify-key', strictRateLimiter);
 app.use('/api/ai', aiRateLimiter, aiRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/calendar', calendarRoutes);
-app.use('/api/email', emailRoutes);
+app.use('/api/email', strictRateLimiter, emailRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

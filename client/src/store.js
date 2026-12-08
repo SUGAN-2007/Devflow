@@ -2,15 +2,17 @@ import { supabase } from './supabase';
 import axios from 'axios';
 import { API_BASE_URL } from './config';
 
-function resolveUrl(url) {
+const NORMALIZED_API_BASE = API_BASE_URL.replace(/\/+$/, '').replace(/\/api$/i, '');
+
+export function resolveUrl(url) {
   if (!url) return url;
-  if (url.startsWith('/')) {
-    if (API_BASE_URL.endsWith('/api') && url.startsWith('/api')) {
-      return `${API_BASE_URL.slice(0, -4)}${url}`;
-    }
-    return `${API_BASE_URL}${url}`;
+  const normalizedPath = url.startsWith('http://localhost:5000')
+    ? url.slice('http://localhost:5000'.length)
+    : url;
+  if (normalizedPath.startsWith('/')) {
+    return `${NORMALIZED_API_BASE}${normalizedPath}`;
   }
-  return url.replace('http://localhost:5000', API_BASE_URL);
+  return normalizedPath;
 }
 
 /**

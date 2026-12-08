@@ -47,11 +47,28 @@ router.get('/', authMiddleware, async (req, res) => {
   }
 });
 
+async function assertTaskOwnership(ids, userId) {
+  const validIds = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  if (validIds.length === 0) return true;
+
+  const { data: existing, error } = await supabase
+    .from('tasks')
+    .select('id, user_id')
+    .in('id', validIds);
+
+  if (error) throw error;
+  return !(existing || []).some((row) => row.user_id !== userId);
+}
+
 router.post('/', authMiddleware, async (req, res) => {
   const defaultAssignee = getDefaultAssignee(req.user);
   const { id, title, priority, colId, col_id, tags = [], assignee = defaultAssignee, due_date } = req.body;
   const finalColId = colId || col_id || 'todo';
   try {
+    if (id && !(await assertTaskOwnership(id, req.user.id))) {
+      return res.status(403).json({ error: 'Forbidden: Task belongs to another user' });
+    }
+
     const { data, error } = await supabase
       .from('tasks')
       .upsert([
@@ -162,6 +179,11 @@ router.post('/sync', authMiddleware, async (req, res) => {
         due_date: t.due_date || null
       }));
 
+      const incomingIds = rows.map(r => r.id);
+      if (!(await assertTaskOwnership(incomingIds, req.user.id))) {
+        return res.status(403).json({ error: 'Forbidden: One or more tasks belong to another user' });
+      }
+
       // Upsert: insert or update on conflict — avoids duplicate key errors
       // from concurrent syncs or re-syncing already-existing IDs
       const { data, error } = await supabase
@@ -172,7 +194,6 @@ router.post('/sync', authMiddleware, async (req, res) => {
       if (error) throw error;
 
       // Remove tasks from DB that are no longer in the local list
-      const incomingIds = rows.map(r => r.id);
       await supabase
         .from('tasks')
         .delete()
